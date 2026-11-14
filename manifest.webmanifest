@@ -1,0 +1,25 @@
+{
+  "name": "Club AKL — Portal Belajar & Kuis Harian Akuntansi SMK PL Tarcisius",
+  "short_name": "Club AKL",
+  "description": "Portal Belajar Terpadu (Modul PDF & Video Pembahasan) dan Kuis Harian 24-Jam Akuntansi SMK PL Tarcisius. 100% Akses Gratis Siswa.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FAFAFA",
+  "theme_color": "#111111",
+  "categories": ["education", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "./assets/logo-akl.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/logo-akl.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

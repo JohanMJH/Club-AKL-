@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <rect width="240" height="240" rx="36" fill="#111111"/>
+  <!-- Stylized Accounting 'A' with dynamic upward swooshes inspired by SMK PL Tarcisius AKL Logo -->
+  <path d="M114 34L60 176H87L116 92L143 176H172L133 64C129 51 131 39 141 30C129 31 120 32 114 34Z" fill="#FAFAFA"/>
+  <path d="M58 190C76 164 96 154 123 145C148 137 167 119 180 86C174 126 154 152 124 163C98 172 79 179 58 190Z" fill="#10B981"/>
+  <text x="120" y="214" text-anchor="middle" fill="#FAFAFA" font-family="Plus Jakarta Sans, Inter, sans-serif" font-weight="800" font-size="15" letter-spacing="2.5">CLUB AKL • TARCISIUS</text>
+</svg>

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#111111" />
+  <meta name="description" content="Club AKL — Portal Belajar Terpadu (Modul PDF & Video Pembahasan) dan Kuis Harian 24-Jam Akuntansi SMK PL Tarcisius. Terinspirasi dari Ruangguru & Zenius, 100% Akses Gratis Siswa." />
+  <title>Club AKL — Portal Belajar & Kuis Harian Akuntansi SMK PL Tarcisius</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./assets/logo-akl.png" />
+  <link rel="apple-touch-icon" href="./assets/logo-akl.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+
+  <!-- ========================================================================
+       STATUS BAR ZONA WAKTU STANDAR ASIA/JAKARTA (WIB / UTC+7) & STATUS LOGIN
+       ======================================================================== -->
+  <div class="demo-rbac-bar" role="region" aria-label="Status Koneksi Server dan Waktu WIB">
+    <div class="demo-rbac-left">
+      <span class="rbac-tag" id="active-role-indicator">STATUS: BELUM LOGIN</span>
+      <span style="color: var(--text-secondary); font-weight: 600;">Program Keahlian Akuntansi &amp; Keuangan Lembaga — SMK PL Tarcisius</span>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <div class="wib-clock-pill tabular-nums" title="Zona Waktu Terkunci Asia/Jakarta (UTC+7) di Level Server PostgreSQL">
+        <span class="wib-dot"></span>
+        <span id="wib-live-clock">WIB 13:45:00</span>
+        <span style="opacity: 0.45;">|</span>
+        <span id="wib-reset-countdown">Reset Kuis 00:00: 10j 14m</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       APP SHELL (Desktop Sidebar >= 1024px & Main Viewport)
+       ======================================================================== -->
+  <div class="app-layout">
+
+    <!-- LEFT SIDEBAR (Desktop >= 1024px sesuai BAB 4.2 PRD) -->
+    <aside class="desktop-sidebar" aria-label="Navigasi Utama Desktop">
+      <div class="sidebar-brand" onclick="App.navigate('beranda')">
+        <img src="./assets/logo-akl.png" alt="Logo Akuntansi SMK PL Tarcisius" class="brand-logo-img" />
+        <div>
+          <div class="sidebar-brand-title">CLUB AKL</div>
+          <div class="sidebar-brand-sub">SMK PL Tarcisius</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="sidebar-section-label">Menu Belajar Utama</div>
+
+        <button type="button" class="nav-item-btn active" data-nav="beranda" onclick="App.navigate('beranda')">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/></svg>
+            <span>Beranda & Progres</span>
+          </span>
+        </button>
+
+        <button type="button" class="nav-item-btn" data-nav="materi" onclick="App.navigate('materi')">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span>Materi PDF & Video</span>
+          </span>
+          <span class="nav-item-badge tabular-nums" id="sidebar-materi-badge">12 Bab</span>
+        </button>
+
+        <button type="button" class="nav-item-btn" data-nav="kuis" onclick="App.navigate('kuis')">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span>Kuis Harian 24-Jam</span>
+          </span>
+          <span class="nav-item-badge" id="sidebar-quiz-badge">LIVE</span>
+        </button>
+
+        <button type="button" class="nav-item-btn" data-nav="peringkat" onclick="App.navigate('peringkat')">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/><path d="M17 6h3a2 2 0 0 1 0 4h-3"/><path d="M7 6H4a2 2 0 0 0 0 4h3"/></svg>
+            <span>Peringkat & Streak</span>
+          </span>
+          <span class="nav-item-badge tabular-nums">Top 50</span>
+        </button>
+
+        <div class="sidebar-section-label" style="margin-top: 10px;">Manajemen & Cetak Biru</div>
+
+        <button type="button" class="nav-item-btn" data-nav="admin" onclick="App.navigate('admin')">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+            <span>Admin CMS & Parser</span>
+          </span>
+          <span class="nav-item-badge" style="background: var(--accent-amber-bg); color: var(--accent-amber); border-color: var(--accent-amber-border);">AI Doc</span>
+        </button>
+
+        <button type="button" class="nav-item-btn" data-nav="blueprint" onclick="App.navigate('blueprint')">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+            <span>Arsitektur & SQL PRD</span>
+          </span>
+          <span class="nav-item-badge">Rp 0/bln</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="free-access-card">
+          <strong>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            100% Akses Gratis Siswa
+          </strong>
+          <div style="color: var(--text-secondary); line-height: 1.4;">
+            Tanpa paywall/membership. Standar kualitas <b>Ruangguru</b> &amp; <b>Zenius</b> untuk Akuntansi SMK PL Tarcisius.
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-subtle btn-sm" style="width: 100%;" onclick="App.openPwaInstallModal()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          Pasang Aplikasi (PWA HP)
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN VIEWPORT -->
+    <div class="main-viewport">
+
+      <!-- TOP HEADER -->
+      <header class="top-header">
+        <div class="mobile-brand-header" onclick="App.navigate('beranda')" style="cursor: pointer;">
+          <img src="./assets/logo-akl.png" alt="Logo Club AKL" class="brand-logo-img" style="width: 36px; height: 36px;" />
+          <div>
+            <div style="font-family: var(--font-display); font-weight: 800; font-size: 0.95rem; line-height: 1.1;">CLUB AKL</div>
+            <div style="font-size: 0.68rem; color: var(--text-secondary); font-weight: 600;">SMK PL TARCISIUS</div>
+          </div>
+        </div>
+
+        <div class="header-context-title">
+          <h2 id="header-page-title">Beranda &amp; Ringkasan Belajar</h2>
+          <span class="header-free-pill">100% Gratis • Tanpa Paywall</span>
+        </div>
+
+        <div class="header-actions">
+          <!-- Indikator Gamifikasi Real-Time: Daily Streak & XP -->
+          <button type="button" class="gamification-pill streak-pill tabular-nums" id="header-streak-pill" onclick="App.navigate('peringkat')" title="Daily Streak Aktif & Streak Freeze">
+            <span>🔥</span>
+            <span id="header-streak-val">14 Hari</span>
+            <span id="header-freeze-badge" style="font-size: 0.7rem; opacity: 0.85;">(🧊2)</span>
+          </button>
+
+          <button type="button" class="gamification-pill xp-pill tabular-nums" id="header-xp-pill" onclick="App.navigate('peringkat')" title="Total Akumulasi XP">
+            <span>⚡</span>
+            <span id="header-xp-val">2.840 XP</span>
+          </button>
+
+          <!-- Sun / Moon Dark Mode Toggle (PRD BAB 4.1) -->
+          <button type="button" class="theme-toggle-btn" id="theme-toggle-btn" onclick="App.toggleTheme()" aria-label="Ubah Mode Terang atau Gelap" title="Ubah Mode Terang / Gelap (Dark Mode)">
+            <span id="theme-icon-slot">🌙</span>
+          </button>
+
+          <!-- User Profile / Google Login Area -->
+          <div id="header-user-slot"></div>
+        </div>
+      </header>
+
+      <!-- DYNAMIC VIEW CONTAINER -->
+      <main id="app-main-content" class="page-container" role="main"></main>
+
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MOBILE BOTTOM NAVIGATION BAR (< 1024px / < 768px sesuai BAB 4.2 PRD)
+       Minimal area sentuh 44x44px untuk kenyamanan satu tangan di smartphone
+       ======================================================================== -->
+  <nav class="mobile-bottom-nav" aria-label="Navigasi Bawah Smartphone">
+    <div class="mobile-nav-grid">
+      <button type="button" class="mobile-nav-btn active" data-mnav="beranda" onclick="App.navigate('beranda')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/></svg>
+        <span>Beranda</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mnav="materi" onclick="App.navigate('materi')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>Materi</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mnav="kuis" onclick="App.navigate('kuis')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+        <span>Kuis 24J</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mnav="peringkat" onclick="App.navigate('peringkat')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/></svg>
+        <span>Peringkat</span>
+      </button>
+      <button type="button" class="mobile-nav-btn" data-mnav="admin" onclick="App.navigate('admin')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span>Admin CMS</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MODAL ROOT & TOAST NOTIFICATIONS -->
+  <div id="modal-root"></div>
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- SCRIPTS: Konfigurasi OAuth, Google Identity Services, Supabase SDK, Data & App -->
+  <script src="./config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
