@@ -70,7 +70,7 @@ const App = (() => {
     // Register Service Worker for PWA (Network-First + Bypass HTTP Cache)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=4.0', { updateViaCache: 'none' })
+        .register('./sw.js?v=5.0', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -2476,9 +2476,9 @@ const App = (() => {
     const adminEmails = [...new Set([...rawAdmins, ...(savedOwner ? [savedOwner] : [])].map((e) => String(e).toLowerCase().trim()).filter(Boolean))];
 
     return {
-      supabaseUrl: localStorage.getItem('club_akl_supabase_url') || cfg.SUPABASE_URL || '',
-      supabaseAnonKey: localStorage.getItem('club_akl_supabase_anon_key') || cfg.SUPABASE_ANON_KEY || '',
-      googleClientId: localStorage.getItem('club_akl_google_client_id') || cfg.GOOGLE_CLIENT_ID || '',
+      supabaseUrl: cfg.SUPABASE_URL || 'https://wzcskgqsxgpcqddvaule.supabase.co',
+      supabaseAnonKey: cfg.SUPABASE_ANON_KEY || 'sb_publishable_t5eqi3kHFMPPibr2M2qLCA_ARVrWqyw',
+      googleClientId: cfg.GOOGLE_CLIENT_ID || '181275742183-o2um5iuje9cullf1sdn3j2unacl5ilev.apps.googleusercontent.com',
       adminEmails,
       allowedDomains: cfg.ALLOWED_EMAIL_DOMAINS || []
     };

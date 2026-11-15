@@ -6,14 +6,14 @@
   <meta name="theme-color" content="#111111" />
   <meta name="description" content="Club AKL — Portal Belajar Terpadu (Modul PDF & Video Pembahasan) dan Kuis Harian 24-Jam Akuntansi SMK PL Tarcisius. Terinspirasi dari Ruangguru & Zenius, 100% Akses Gratis Siswa." />
   <title>Club AKL — Portal Belajar & Kuis Harian Akuntansi SMK PL Tarcisius</title>
-  <link rel="manifest" href="./manifest.webmanifest?v=4.0" />
+  <link rel="manifest" href="./manifest.webmanifest?v=5.0" />
   <link rel="icon" type="image/png" href="./assets/logo-akl.png" />
   <link rel="apple-touch-icon" href="./assets/logo-akl.png" />
-  <link rel="stylesheet" href="./styles.css?v=4.0" />
+  <link rel="stylesheet" href="./styles.css?v=5.0" />
   <script>
     (function () {
       try {
-        if (localStorage.getItem('club_akl_sw_purged_v4') !== '1') {
+        if (localStorage.getItem('club_akl_sw_purged_v5') !== '1') {
           localStorage.removeItem('club_akl_tarcisius_prod_v1');
           localStorage.removeItem('club_akl_tarcisius_prod_v2');
           if ('caches' in window) {
@@ -24,11 +24,11 @@
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function (regs) {
               regs.forEach(function (r) { r.unregister(); });
-              localStorage.setItem('club_akl_sw_purged_v4', '1');
+              localStorage.setItem('club_akl_sw_purged_v5', '1');
               window.location.reload();
             });
           } else {
-            localStorage.setItem('club_akl_sw_purged_v4', '1');
+            localStorage.setItem('club_akl_sw_purged_v5', '1');
           }
         }
       } catch (e) {}
@@ -223,10 +223,10 @@
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <!-- SCRIPTS: Konfigurasi OAuth, Google Identity Services, Supabase SDK, Data & App -->
-  <script src="./config.js?v=4.0"></script>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="./config.js?v=5.0"></script>
+  <script src="https://accounts.google.com/gsi/client"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./data.js?v=4.0"></script>
-  <script src="./app.js?v=4.0"></script>
+  <script src="./data.js?v=5.0"></script>
+  <script src="./app.js?v=5.0"></script>
 </body>
 </html>
