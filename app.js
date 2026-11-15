@@ -2741,6 +2741,42 @@ const App = (() => {
     localStorage.setItem('club_akl_login_intent', selectedIntent);
 
     const cfg = getAuthConfig();
+
+    // 1. Jika GOOGLE_CLIENT_ID tersedia, gunakan Google Identity Services OAuth 2.0 Pop-up langsung (tanpa tergantung saklar provider Supabase)
+    if (cfg.googleClientId && window.google && window.google.accounts && window.google.accounts.oauth2) {
+      try {
+        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: cfg.googleClientId,
+          scope: 'openid email profile',
+          prompt: 'select_account',
+          callback: async (tokenResponse) => {
+            if (tokenResponse && tokenResponse.access_token) {
+              try {
+                const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                  headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
+                });
+                const info = await res.json();
+                if (info && info.email) {
+                  await handleAuthenticatedExternalUser({
+                    id: `usr-google-${info.sub}`,
+                    google_id: info.sub,
+                    email: info.email,
+                    full_name: info.name || info.email.split('@')[0],
+                    avatar_url: info.picture || ''
+                  });
+                }
+              } catch (err) {
+                showToast('❌ Gagal mengambil profil dari Google OAuth.');
+              }
+            }
+          }
+        });
+        tokenClient.requestAccessToken();
+        return;
+      } catch (e) {}
+    }
+
+    // 2. Gunakan Supabase Google OAuth Redirect
     if (supabaseClient) {
       const { error } = await supabaseClient.auth.signInWithOAuth({
         provider: 'google',
@@ -2754,11 +2790,6 @@ const App = (() => {
       if (error) showToast(`❌ Supabase OAuth Error: ${error.message}`);
       return;
     }
-    if (cfg.googleClientId && window.google && window.google.accounts) {
-      window.google.accounts.id.prompt();
-      return;
-    }
-    openGoogleSetupWizardModal();
   }
 
   function loginWithCustomStudentGoogleForm() {}
