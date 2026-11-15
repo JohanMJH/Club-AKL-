@@ -70,7 +70,7 @@ const App = (() => {
     // Register Service Worker for PWA (Network-First + Bypass HTTP Cache)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=5.0', { updateViaCache: 'none' })
+        .register('./sw.js?v=6.0', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -302,12 +302,14 @@ const App = (() => {
       btn.classList.toggle('active', btn.getAttribute('data-mnav') === state.currentView);
     });
 
-    // Sembunyikan menu Admin CMS jika yang login adalah Siswa
-    const isStudentLogged = Boolean(state.currentUser && state.currentUser.role === 'student');
+    // Hanya tampilkan menu Admin CMS di sidebar/navigasi jika yang sedang login adalah Admin Utama
+    const isAdminLogged = Boolean(state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'super_admin'));
+    const sidebarAdminLabel = document.getElementById('sidebar-admin-section-label');
     const sidebarAdminBtn = document.getElementById('sidebar-admin-nav-btn');
     const mobileAdminBtn = document.getElementById('mobile-admin-nav-btn');
-    if (sidebarAdminBtn) sidebarAdminBtn.style.display = isStudentLogged ? 'none' : '';
-    if (mobileAdminBtn) mobileAdminBtn.style.display = isStudentLogged ? 'none' : '';
+    if (sidebarAdminLabel) sidebarAdminLabel.style.display = isAdminLogged ? '' : 'none';
+    if (sidebarAdminBtn) sidebarAdminBtn.style.display = isAdminLogged ? '' : 'none';
+    if (mobileAdminBtn) mobileAdminBtn.style.display = isAdminLogged ? '' : 'none';
 
     // Update Streak & XP Pills
     const streakPill = document.getElementById('header-streak-pill');
@@ -452,12 +454,9 @@ const App = (() => {
       <section style="margin-bottom: 28px;">
         <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
           <div>
-            <span class="badge badge-monochrome">BENCHMARKING UX (BAB 1.2 PRD)</span>
+            <span class="badge badge-monochrome">STANDAR KURIKULUM &amp; PEMBELAJARAN</span>
             <h2 style="font-size: 1.4rem; margin-top: 6px;">Mengadopsi Standar Terbaik EdTech Nasional Tanpa Paywall</h2>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('blueprint')">
-            Lihat Arsitektur Serverless &amp; Database →
-          </button>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
