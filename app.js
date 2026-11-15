@@ -70,7 +70,7 @@ const App = (() => {
     // Register Service Worker for PWA (Network-First + Bypass HTTP Cache)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=8.0', { updateViaCache: 'none' })
+        .register('./sw.js?v=8.1', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -1096,6 +1096,21 @@ const App = (() => {
     state.quizSession.currentQuestionIdx = idx;
     saveState();
     renderAll();
+    scrollQuizCardIntoViewOnMobile();
+  }
+
+  // Pada layar HP/tablet (< 1024px), bawa kartu soal kembali ke area pandang setelah pindah nomor
+  function scrollQuizCardIntoViewOnMobile() {
+    if (window.innerWidth >= 1024) return;
+    const card = document.querySelector('.quiz-question-card');
+    if (!card) return;
+    const header = document.querySelector('.top-header');
+    const timer = document.getElementById('quiz-timer-banner-box');
+    const offset = (header ? header.offsetHeight : 0) + (timer ? timer.offsetHeight + 8 : 0) + 10;
+    const rect = card.getBoundingClientRect();
+    if (rect.top < offset || rect.top > window.innerHeight * 0.6) {
+      window.scrollTo({ top: Math.max(0, rect.top + window.scrollY - offset), behavior: 'smooth' });
+    }
   }
 
   function toggleOfflineSimulation() {
@@ -1268,7 +1283,7 @@ const App = (() => {
               <span class="badge ${state.quizSession.offlineSimulated ? 'badge-danger' : 'badge-emerald'}">
                 ${state.quizSession.offlineSimulated ? 'OFFLINE AUTO-SAVE LOCALSTORAGE' : 'AUTO-SAVE SERVER & LOKAL AKTIF'}
               </span>
-              <span style="font-size: 0.78rem; color: var(--text-secondary);" class="tabular-nums">
+              <span style="font-size: 0.78rem; color: var(--text-secondary);" class="tabular-nums quiz-saved-at">
                 Tersimpan terakhir: ${state.quizSession.lastSavedAt || 'Baru saja'}
               </span>
             </div>
@@ -1277,8 +1292,8 @@ const App = (() => {
             </div>
           </div>
 
-          <div style="display: flex; align-items: center; gap: 12px;">
-            <div style="text-align: right;">
+          <div class="quiz-timer-right" style="display: flex; align-items: center; gap: 12px;">
+            <div class="quiz-timer-label" style="text-align: right;">
               <div style="font-size: 0.7rem; text-transform: uppercase; font-weight: 700; color: var(--text-secondary);">Sisa Waktu Server</div>
               <div style="font-size: 0.72rem; color: var(--text-secondary);">Auto-Submit pada 00:00</div>
             </div>
@@ -1288,7 +1303,7 @@ const App = (() => {
 
         <div class="quiz-arena-layout">
           <!-- Kolom Kiri: Kontainer Soal & Pilihan A-E -->
-          <div class="card">
+          <div class="card quiz-question-card">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);">
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span class="badge badge-monochrome tabular-nums">SOAL NO. ${q.number}</span>
@@ -1359,7 +1374,7 @@ const App = (() => {
             </div>
 
             <!-- Navigasi Soal Sebelumnya / Selanjutnya -->
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border-color);">
+            <div class="quiz-step-nav" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border-color);">
               <button type="button" class="btn btn-outline" ${qIdx === 0 ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''} onclick="App.jumpToQuizQuestion(${qIdx - 1})">
                 ← Soal Sebelumnya
               </button>
@@ -1373,7 +1388,7 @@ const App = (() => {
           </div>
 
           <!-- Kolom Kanan: Peta Nomor Soal & Kontrol Resiliensi -->
-          <div class="card" style="position: sticky; top: calc(var(--topbar-height) + 92px);">
+          <div class="card quiz-side-panel" style="position: sticky; top: calc(var(--topbar-height) + 92px);">
             <div style="font-weight: 800; font-size: 0.92rem; margin-bottom: 10px;">Navigasi Nomor Soal</div>
             <div class="question-nav-grid" style="margin-bottom: 16px;">
               ${questions
@@ -1393,7 +1408,7 @@ const App = (() => {
               Kumpulkan Jawaban (${answeredCount}/${questions.length})
             </button>
 
-            <div style="border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 4px;">
+            <div class="quiz-panel-extra" style="border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 4px;">
               <div style="font-size: 0.75rem; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px;">
                 Uji Resiliensi Sinyal:
               </div>
@@ -1430,7 +1445,7 @@ const App = (() => {
             </p>
           </div>
 
-          <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+          <div class="result-score-row" style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
             <div style="text-align: center; background: var(--bg-subtle); padding: 10px 18px; border-radius: 12px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.72rem; text-transform: uppercase; font-weight: 700; color: var(--text-secondary);">Skor Akhir</div>
               <div class="tabular-nums" style="font-family: var(--font-display); font-size: 2rem; font-weight: 800; color: ${res.score >= 80 ? 'var(--accent-emerald)' : 'var(--text-primary)'};">
@@ -1448,7 +1463,7 @@ const App = (() => {
         </div>
 
         <!-- Rincian Perolehan XP (PRD BAB 3.4) -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 16px;">
+        <div class="xp-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 16px;">
           <div style="background: var(--bg-subtle); padding: 10px 14px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center;">
             <span style="font-size: 0.8rem;">Base XP (Selesai Kuis)</span>
             <strong class="tabular-nums" style="color: var(--accent-emerald);">+${res.xpBreakdown.baseXp} XP</strong>
@@ -1471,7 +1486,7 @@ const App = (() => {
       <!-- Arena Review Pembahasan per Nomor -->
       <div class="quiz-arena-layout">
         <!-- Kiri: Detail Soal, Kunci Jawaban & Pembahasan Jurnal -->
-        <div class="card">
+        <div class="card quiz-question-card">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <span class="badge badge-monochrome tabular-nums">PEMBAHASAN SOAL NO. ${q.number}</span>
@@ -1581,7 +1596,7 @@ const App = (() => {
             }
           </div>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color);">
+          <div class="quiz-step-nav" style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color);">
             <button type="button" class="btn btn-outline" ${qIdx === 0 ? 'disabled style="opacity:0.4;"' : ''} onclick="App.jumpToQuizQuestion(${qIdx - 1})">
               ← Pembahasan No. ${qIdx}
             </button>
@@ -1592,7 +1607,7 @@ const App = (() => {
         </div>
 
         <!-- Kanan: Indikator Status Jawaban Per Nomor & Tombol Simulasi Ulang (Demo/Mentor) -->
-        <div class="card" style="position: sticky; top: calc(var(--topbar-height) + 20px);">
+        <div class="card quiz-side-panel" style="position: sticky; top: calc(var(--topbar-height) + 20px);">
           <div style="font-weight: 800; font-size: 0.92rem; margin-bottom: 6px;">Indikator Jawaban Per Nomor</div>
           <p style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 12px;">
             Hijau = Benar (${res.correctCount}) • Merah = Salah (${res.totalQuestions - res.correctCount})
@@ -1615,7 +1630,7 @@ const App = (() => {
             Lihat Posisi di Leaderboard →
           </button>
 
-          <div style="border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 6px;">
+          <div class="quiz-panel-extra" style="border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 6px;">
             <div style="font-size: 0.74rem; color: var(--text-secondary); margin-bottom: 8px;">
               Sesuai <strong>FR-QUIZ-04</strong>, siswa hanya memiliki 1 attempt resmi per hari. Untuk keperluan demo/pengujian, Anda dapat me-reset sesi kuis:
             </div>
@@ -1710,7 +1725,7 @@ const App = (() => {
           </div>
 
           <!-- Filter Periode: Mingguan vs Sepanjang Waktu -->
-          <div class="role-switch-group" style="padding: 4px;">
+          <div class="role-switch-group leaderboard-period-switch" style="padding: 4px;">
             <button type="button" class="role-switch-btn ${state.leaderboardPeriod === 'weekly' ? 'active' : ''}" onclick="App.setLeaderboardFilter('weekly', null)">
               Mingguan (Reset Senin 00:00)
             </button>
@@ -1721,7 +1736,7 @@ const App = (() => {
         </div>
 
         <!-- Filter Per Kelas (X, XI, XII, Tim Lomba) -->
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color);">
+        <div class="chip-scroll-row" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color);">
           ${[
             { key: 'ALL', label: 'Semua Siswa AKL' },
             { key: 'X', label: 'Kelas X' },
@@ -2015,7 +2030,7 @@ const App = (() => {
                       .join('')}
                   </div>
 
-                  <div style="display: grid; grid-template-columns: 160px 1fr; gap: 12px;">
+                  <div class="staging-key-grid" style="display: grid; grid-template-columns: 160px 1fr; gap: 12px;">
                     <div>
                       <label class="form-label">Kunci Jawaban Benar:</label>
                       <select class="form-select" onchange="App.updateStagingField(${idx}, 'correct_option', this.value)">
@@ -2666,7 +2681,7 @@ const App = (() => {
           Dirancang untuk skala 150–500 siswa aktif dan 5–15 mentor SMK PL Tarcisius menggunakan Free-Tier kelas industri (Next.js Vercel + Supabase PostgreSQL + Cloudflare R2 + YouTube Unlisted + Gemini 2.5 Flash API).
         </p>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 18px;">
           <div style="border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; background: var(--bg-primary);">
             <div style="font-weight: 800; font-size: 0.86rem; margin-bottom: 8px;">Gambar 1 PRD: Alur Multi-Document Question Parser &amp; Siklus Kuis 24-Jam</div>
             <img src="./assets/diagram-parser-quiz.png" alt="Diagram Alur Multi-Document Parser dan Kuis Harian 24 Jam" style="border-radius: 8px; border: 1px solid var(--border-color);" />
@@ -3161,7 +3176,7 @@ const App = (() => {
               <input type="text" id="onb-name" class="form-input" required value="${escapeHtml(u.full_name)}" placeholder="Masukkan nama lengkap Anda" />
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+            <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
               <div>
                 <label class="form-label" for="onb-grade">(b) Tingkat Kelas AKL:</label>
                 <select id="onb-grade" class="form-select" required>
@@ -3350,7 +3365,7 @@ Utang Dagang | — | 19.200.000</textarea>
               <label class="form-label">Deskripsi Ringkas:</label>
               <textarea id="new-mod-desc" class="form-textarea" rows="2" required placeholder="Ringkasan kompetensi bab..."></textarea>
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div>
                 <label class="form-label">Nama File PDF:</label>
                 <input type="text" id="new-mod-pdf" class="form-input" value="Modul_AKL_Tambahan.pdf" required />
