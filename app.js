@@ -67,9 +67,12 @@ const App = (() => {
       deferredPwaPrompt = e;
     });
 
-    // Register Service Worker for PWA
+    // Register Service Worker for PWA (Network-First + Bypass HTTP Cache)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('./sw.js?v=4.0', { updateViaCache: 'none' })
+        .then((reg) => reg.update())
+        .catch(() => {});
     }
   }
 
@@ -2858,61 +2861,8 @@ const App = (() => {
     `;
   }
 
-  function openGoogleSetupWizardModal() {
-    const cfg = getAuthConfig();
-    const root = document.getElementById('modal-root');
-    if (!root) return;
-    root.innerHTML = `
-      <div class="modal-backdrop" onclick="App.closeModal()">
-        <div class="modal-panel modal-xl" onclick="event.stopPropagation()">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-            <div>
-              <span class="badge badge-emerald">KONFIGURASI GOOGLE OAUTH 2.0 &amp; SUPABASE</span>
-              <h3 style="font-size: 1.25rem; margin-top: 4px;">Pengaturan Koneksi Supabase Auth</h3>
-            </div>
-            <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeModal()">✕ Tutup</button>
-          </div>
-
-          <form onsubmit="App.saveGoogleOAuthConfig(event)" style="display: flex; flex-direction: column; gap: 12px;">
-            <div>
-              <label class="form-label">Google OAuth Client ID (Opsional):</label>
-              <input type="text" id="cfg-google-client-id" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.googleClientId)}" />
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-              <div>
-                <label class="form-label">Supabase Project URL:</label>
-                <input type="url" id="cfg-supabase-url" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.supabaseUrl)}" />
-              </div>
-              <div>
-                <label class="form-label">Supabase Anon Public Key:</label>
-                <input type="text" id="cfg-supabase-key" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.supabaseAnonKey)}" />
-              </div>
-            </div>
-
-            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
-              <button type="button" class="btn btn-outline" onclick="App.closeModal()">Tutup</button>
-              <button type="submit" class="btn btn-emerald">💾 Simpan Konfigurasi</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
-  }
-
-  function saveGoogleOAuthConfig(e) {
-    e.preventDefault();
-    const gId = document.getElementById('cfg-google-client-id').value.trim();
-    const sbUrl = document.getElementById('cfg-supabase-url').value.trim();
-    const sbKey = document.getElementById('cfg-supabase-key').value.trim();
-
-    localStorage.setItem('club_akl_google_client_id', gId);
-    localStorage.setItem('club_akl_supabase_url', sbUrl);
-    localStorage.setItem('club_akl_supabase_anon_key', sbKey);
-
-    initRealGoogleAndSupabaseAuth();
-    closeModal();
-    showToast('✅ Konfigurasi Google OAuth 2.0 & Supabase berhasil disimpan!');
-  }
+  function openGoogleSetupWizardModal() {}
+  function saveGoogleOAuthConfig() {}
 
   // FR-AUTH-02: First-Time Student Onboarding Modal
   function openOnboardingModal() {
