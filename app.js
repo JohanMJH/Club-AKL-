@@ -5,13 +5,13 @@
    ============================================================================ */
 
 const App = (() => {
-  const STORAGE_KEY = 'club_akl_tarcisius_prod_v2';
+  const STORAGE_KEY = 'club_akl_tarcisius_prod_v3';
 
   // Default Application State (Production Mode: currentUser = null hingga Login Google OAuth 2.0)
   let state = {
     theme: localStorage.getItem('club_akl_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
     currentView: 'beranda', // 'beranda' | 'materi' | 'kuis' | 'peringkat' | 'admin' | 'blueprint'
-    currentUser: null, // Wajib login via Google OAuth 2.0
+    currentUser: null, // Wajib login via Google OAuth 2.0 (Jalur Siswa atau Jalur Admin)
     selectedTrack: 'kelas_xi', // 'kelas_x' | 'kelas_xi' | 'kelas_xii' | 'lomba'
     activeStudyModuleId: 'mod-xi-01',
     studyModeTab: 'video', // 'video' | 'pdf'
@@ -177,6 +177,7 @@ const App = (() => {
           await supabaseClient.auth.signOut();
         } catch (e) {}
       }
+      localStorage.removeItem('club_akl_login_intent');
       state.currentUser = null;
       state.currentView = 'beranda';
       saveState();
@@ -184,31 +185,40 @@ const App = (() => {
       showToast('👋 Anda telah keluar dari sesi akun Google.');
       return;
     }
-    openGoogleLoginModal();
+    openGoogleLoginModal('', preset === 'admin' ? 'admin' : 'student');
   }
 
   function getRoleLabel(role) {
-    if (!role) return 'GUEST';
+    if (!role) return 'BELUM LOGIN';
     if (role === 'student') return 'SISWA';
-    if (role === 'admin') return 'MENTOR / ADMIN';
-    if (role === 'super_admin') return 'SUPER ADMIN';
+    if (role === 'admin' || role === 'super_admin') return 'ADMIN UTAMA';
     return role.toUpperCase();
   }
 
   function navigate(view) {
     // Matriks RBAC BAB 2.2: Guest hanya bisa melihat Beranda/Landing Page & Blueprint
     if (!state.currentUser && (view === 'materi' || view === 'kuis' || view === 'peringkat' || view === 'admin')) {
-      openGoogleLoginModal(`Untuk mengakses halaman ${view.toUpperCase()}, silakan masuk menggunakan akun Google terlebih dahulu (FR-AUTH-01).`);
+      if (view === 'admin') {
+        openGoogleLoginModal(
+          'Halaman Admin CMS dikhususkan bagi Pengelola/Admin Utama. Silakan login menggunakan akun Google Admin Anda.',
+          'admin'
+        );
+      } else {
+        openGoogleLoginModal(
+          `Untuk mengakses halaman ${view.toUpperCase()}, silakan masuk menggunakan akun Google terlebih dahulu (FR-AUTH-01).`,
+          'student'
+        );
+      }
       return;
     }
 
     // Cek Onboarding wajib bagi siswa baru (FR-AUTH-02)
-    if (state.currentUser && !state.currentUser.is_onboarded) {
+    if (state.currentUser && state.currentUser.role === 'student' && !state.currentUser.is_onboarded) {
       openOnboardingModal();
       return;
     }
 
-    // Cek RBAC untuk Admin CMS (Hanya Mentor/Admin & Super Admin, namun sediakan tombol 1-klik elevasi jika Siswa ingin mencoba demo CMS)
+    // Cek RBAC Ketat untuk Admin CMS: Siswa dilarang keras masuk ke Admin CMS
     if (view === 'admin' && state.currentUser && state.currentUser.role === 'student') {
       openAdminAccessPromptModal();
       return;
@@ -260,16 +270,13 @@ const App = (() => {
 
   function renderRbacTopBar() {
     const roleTag = document.getElementById('active-role-indicator');
-    const role = state.currentUser ? state.currentUser.role : 'guest';
     if (roleTag) {
-      roleTag.textContent = `ROLE: ${getRoleLabel(state.currentUser ? state.currentUser.role : null)}`;
+      if (!state.currentUser) {
+        roleTag.textContent = 'STATUS: BELUM LOGIN';
+      } else {
+        roleTag.textContent = `SESI AKTIF: ${getRoleLabel(state.currentUser.role)} (${state.currentUser.email})`;
+      }
     }
-    document.querySelectorAll('[data-role-switch]').forEach((btn) => {
-      const r = btn.getAttribute('data-role-switch');
-      const isOnboardingUser = state.currentUser && !state.currentUser.is_onboarded;
-      const activeKey = !state.currentUser ? 'guest' : (isOnboardingUser ? 'onboarding' : state.currentUser.role);
-      btn.classList.toggle('active', r === activeKey);
-    });
   }
 
   function renderHeaderAndNav() {
@@ -292,6 +299,13 @@ const App = (() => {
       btn.classList.toggle('active', btn.getAttribute('data-mnav') === state.currentView);
     });
 
+    // Sembunyikan menu Admin CMS jika yang login adalah Siswa
+    const isStudentLogged = Boolean(state.currentUser && state.currentUser.role === 'student');
+    const sidebarAdminBtn = document.getElementById('sidebar-admin-nav-btn');
+    const mobileAdminBtn = document.getElementById('mobile-admin-nav-btn');
+    if (sidebarAdminBtn) sidebarAdminBtn.style.display = isStudentLogged ? 'none' : '';
+    if (mobileAdminBtn) mobileAdminBtn.style.display = isStudentLogged ? 'none' : '';
+
     // Update Streak & XP Pills
     const streakPill = document.getElementById('header-streak-pill');
     const xpPill = document.getElementById('header-xp-pill');
@@ -302,34 +316,42 @@ const App = (() => {
       if (xpPill) xpPill.style.display = 'none';
       if (userSlot) {
         userSlot.innerHTML = `
-          <button type="button" class="btn btn-primary btn-sm" onclick="App.openGoogleLoginModal()">
-            <span>🔐 Masuk dengan Google</span>
-          </button>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.openGoogleLoginModal('', 'student')">
+              <span>👨‍🎓 Login Siswa (Google)</span>
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.openGoogleLoginModal('', 'admin')">
+              <span>🛡️ Login Admin</span>
+            </button>
+          </div>
         `;
       }
     } else {
+      const isAdminUser = state.currentUser.role === 'admin' || state.currentUser.role === 'super_admin';
       if (streakPill) {
-        streakPill.style.display = 'inline-flex';
-        document.getElementById('header-streak-val').textContent = `${state.currentUser.current_streak} Hari`;
+        streakPill.style.display = isAdminUser ? 'none' : 'inline-flex';
+        document.getElementById('header-streak-val').textContent = `${state.currentUser.current_streak || 0} Hari`;
         document.getElementById('header-freeze-badge').textContent = `(🧊${state.currentUser.streak_freezes || 0})`;
       }
       if (xpPill) {
-        xpPill.style.display = 'inline-flex';
-        document.getElementById('header-xp-val').textContent = `${formatNum(state.currentUser.total_xp)} XP`;
+        xpPill.style.display = isAdminUser ? 'none' : 'inline-flex';
+        document.getElementById('header-xp-val').textContent = `${formatNum(state.currentUser.total_xp || 0)} XP`;
       }
-      const initials = state.currentUser.full_name
+      const initials = (state.currentUser.full_name || 'AK')
         .split(' ')
         .slice(0, 2)
-        .map((w) => w[0])
+        .map((w) => w[0] || '')
         .join('')
         .toUpperCase();
       if (userSlot) {
         userSlot.innerHTML = `
-          <button type="button" class="user-chip-btn" onclick="App.openProfileModal()" title="Profil & Status Keanggotaan Club AKL">
+          <button type="button" class="user-chip-btn" onclick="App.openProfileModal()" title="Profil & Status Sesi Login Google">
             <span class="user-avatar-circle">${initials}</span>
             <span class="user-name-label" style="text-align: left; line-height: 1.15;">
               <div style="font-weight: 700; font-size: 0.8rem;">${escapeHtml(state.currentUser.full_name.split(' ').slice(0, 2).join(' '))}</div>
-              <div style="font-size: 0.68rem; color: var(--text-secondary);">Kelas ${state.currentUser.grade || 'XI'} ${state.currentUser.is_competition_team ? '• 🏆 Tim Lomba' : '• Reguler'}</div>
+              <div style="font-size: 0.68rem; color: var(--text-secondary);">
+                ${isAdminUser ? '🛡️ Admin Utama' : `Kelas ${state.currentUser.grade || 'X'} ${state.currentUser.is_competition_team ? '• 🏆 Tim Lomba' : '• Siswa'}`}
+              </div>
             </span>
           </button>
         `;
@@ -357,11 +379,15 @@ const App = (() => {
             </p>
 
             <div class="hero-cta-row">
-              <button type="button" class="google-oauth-btn" onclick="App.triggerRealSupabaseGoogleOAuth()">
+              <button type="button" class="google-oauth-btn" onclick="App.triggerRealSupabaseGoogleOAuth('student')">
                 <span class="google-icon-wrap">
                   <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
                 </span>
-                <span>Lanjutkan dengan Google</span>
+                <span>👨‍🎓 Masuk sebagai Siswa (Google)</span>
+              </button>
+
+              <button type="button" class="btn btn-outline btn-lg" onclick="App.openGoogleLoginModal('', 'admin')">
+                <span>🛡️ Jalur Login Khusus Admin</span>
               </button>
             </div>
 
@@ -494,9 +520,11 @@ const App = (() => {
           <button type="button" class="btn btn-outline btn-sm" onclick="App.openOnboardingModal()">
             ✏️ Ubah Profil / Kelas
           </button>
-          <button type="button" class="btn btn-subtle btn-sm" onclick="App.switchRolePreset('admin')">
-            🛠️ Buka Mode Mentor / Admin CMS
-          </button>
+          ${
+            user.role === 'admin' || user.role === 'super_admin'
+              ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">🛠️ Buka Dashboard Admin CMS →</button>`
+              : ''
+          }
         </div>
       </div>
 
@@ -2302,54 +2330,70 @@ const App = (() => {
     `;
   }
 
-  // TAB 4: SUPER ADMIN RBAC & DATA RESET (PRD BAB 2.2)
+  // TAB 4: PROTEKSI JALUR LOGIN ADMIN & DAFTAR SISWA TERAUTENTIKASI (PRD BAB 2.2)
   function renderAdminRbacTab() {
-    const isSuper = state.currentUser && state.currentUser.role === 'super_admin';
+    const adminEmail = state.currentUser?.email || localStorage.getItem('club_akl_owner_admin_email') || 'Akun Google Admin Anda';
+    const realStudents = window.CLUB_AKL_DATA.leaderboardUsers || [];
+
     return `
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge ${isSuper ? 'badge-emerald' : 'badge-amber'}">
-              ${isSuper ? '🔓 AKSES PENUH SUPER ADMIN AKTIF' : '🔒 HANYA SUPER ADMIN YANG DAPAT MENGUBAH ROLE & RESET DATA'}
+            <span class="badge badge-emerald">
+              🛡️ PROTEKSI JALUR LOGIN ADMIN TUNGGAL AKTIF
             </span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Manajemen Role Pengguna (Whitelist Mentor/Admin) &amp; Reset Data</h2>
+            <h2 style="font-size: 1.25rem; margin-top: 4px;">Keamanan Akses Admin Tunggal &amp; Daftar Siswa Google OAuth</h2>
+            <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
+              Jalur Login Admin dikunci eksklusif untuk akun Google <strong>${escapeHtml(adminEmail)}</strong>. Seluruh akun Google lain hanya diizinkan masuk melalui <strong>Jalur Login Siswa</strong>.
+            </p>
           </div>
-          ${
-            !isSuper
-              ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.switchRolePreset('super_admin')">🔑 Beralih ke Super Admin</button>`
-              : `<button type="button" class="btn btn-danger btn-sm" onclick="App.resetAllDemoData()">⚠️ Reset Seluruh Data Simulasi</button>`
-          }
+          <button type="button" class="btn btn-danger btn-sm" onclick="App.resetAllDemoData()">
+            ⚠️ Reset Cache Lokal Browser
+          </button>
         </div>
 
         <div class="accounting-table-wrap">
           <table class="journal-table">
             <thead>
               <tr>
-                <th>Nama Lengkap</th>
-                <th>Email Google (@smkpltarcisius.sch.id)</th>
-                <th>Kelas / Jabatan</th>
-                <th>Role Saat Ini</th>
-                <th>Aksi Super Admin</th>
+                <th>Nama Pengguna</th>
+                <th>Email Akun Google</th>
+                <th>Jalur / Kelas</th>
+                <th>Hak Akses (Role)</th>
+                <th>Status Keamanan</th>
               </tr>
             </thead>
             <tbody>
-              ${window.CLUB_AKL_DATA.oauthAccounts
-                .map(
-                  (acc, idx) => `
-                <tr>
-                  <td style="font-weight: 700;">${escapeHtml(acc.full_name)}</td>
-                  <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(acc.email)}</td>
-                  <td>${escapeHtml(acc.badge_label)}</td>
-                  <td><span class="badge badge-monochrome">${getRoleLabel(acc.role)}</span></td>
-                  <td>
-                    <button type="button" class="btn btn-subtle btn-sm" ${!isSuper ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''} onclick="App.toggleUserRoleSuperAdmin(${idx})">
-                      Ubah Role (Student ↔ Admin)
-                    </button>
-                  </td>
-                </tr>
-              `
-                )
-                .join('')}
+              <tr>
+                <td style="font-weight: 800;">${escapeHtml(state.currentUser?.full_name || 'Admin Utama')}</td>
+                <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(adminEmail)}</td>
+                <td>Pengelola Portal Club AKL</td>
+                <td><span class="badge badge-amber">ADMIN UTAMA</span></td>
+                <td><span class="badge badge-emerald">🔒 Terkunci Eksklusif (Pemilik)</span></td>
+              </tr>
+              ${
+                realStudents.length > 0
+                  ? realStudents
+                      .map(
+                        (s) => `
+                  <tr>
+                    <td style="font-weight: 700;">${escapeHtml(s.full_name)}</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(s.email || 'Terautentikasi via Google')}</td>
+                    <td>Kelas ${escapeHtml(s.grade || 'X')} ${s.is_competition_team ? '• 🏆 Tim Lomba' : '• Reguler'}</td>
+                    <td><span class="badge badge-monochrome">SISWA</span></td>
+                    <td><span class="badge badge-monochrome">Diblokir dari Jalur Admin</span></td>
+                  </tr>
+                `
+                      )
+                      .join('')
+                  : `
+                  <tr>
+                    <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 18px;">
+                      Belum ada siswa yang login menggunakan akun Google. Daftar siswa akan otomatis muncul di sini setelah siswa login melalui Jalur Siswa.
+                    </td>
+                  </tr>
+                `
+              }
             </tbody>
           </table>
         </div>
@@ -2357,13 +2401,7 @@ const App = (() => {
     `;
   }
 
-  function toggleUserRoleSuperAdmin(idx) {
-    const acc = window.CLUB_AKL_DATA.oauthAccounts[idx];
-    if (!acc) return;
-    acc.role = acc.role === 'student' ? 'admin' : 'student';
-    renderAll();
-    showToast(`🔐 Role ${acc.full_name} berhasil diubah menjadi ${getRoleLabel(acc.role)}.`);
-  }
+  function toggleUserRoleSuperAdmin() {}
 
   function resetAllDemoData() {
     localStorage.removeItem(STORAGE_KEY);
@@ -2426,26 +2464,21 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // REAL GOOGLE OAUTH 2.0 & SUPABASE AUTH ENGINE + SETUP WIZARD
+  // REAL GOOGLE OAUTH 2.0 & SUPABASE AUTH ENGINE (2 JALUR: SISWA vs ADMIN)
   // ==========================================================================
   function getAuthConfig() {
     const cfg = window.CLUB_AKL_CONFIG || {};
+    const rawAdmins = Array.isArray(cfg.ADMIN_EMAILS) ? cfg.ADMIN_EMAILS : [];
+    const savedOwner = localStorage.getItem('club_akl_owner_admin_email');
+    const adminEmails = [...new Set([...rawAdmins, ...(savedOwner ? [savedOwner] : [])].map((e) => String(e).toLowerCase().trim()).filter(Boolean))];
+
     return {
       supabaseUrl: localStorage.getItem('club_akl_supabase_url') || cfg.SUPABASE_URL || '',
       supabaseAnonKey: localStorage.getItem('club_akl_supabase_anon_key') || cfg.SUPABASE_ANON_KEY || '',
       googleClientId: localStorage.getItem('club_akl_google_client_id') || cfg.GOOGLE_CLIENT_ID || '',
-      superAdminEmails: cfg.SUPER_ADMIN_EMAILS || ['kaprodi.akl@smkpltarcisius.sch.id'],
-      mentorAdminEmails: cfg.MENTOR_ADMIN_EMAILS || ['hendra.wijaya@smkpltarcisius.sch.id', 'guru.akuntansi@smkpltarcisius.sch.id'],
+      adminEmails,
       allowedDomains: cfg.ALLOWED_EMAIL_DOMAINS || []
     };
-  }
-
-  function resolveRoleByEmail(email) {
-    const lower = String(email || '').toLowerCase().trim();
-    const cfg = getAuthConfig();
-    if (cfg.superAdminEmails.map((e) => e.toLowerCase()).includes(lower)) return 'super_admin';
-    if (cfg.mentorAdminEmails.map((e) => e.toLowerCase()).includes(lower)) return 'admin';
-    return 'student'; // FR-AUTH-03: Default 'student' untuk pendaftar baru
   }
 
   function initRealGoogleAndSupabaseAuth() {
@@ -2500,7 +2533,7 @@ const App = (() => {
   }
 
   async function syncCurrentUserToSupabase() {
-    if (!supabaseClient || !state.currentUser || !state.currentUser.email) return;
+    if (!supabaseClient || !state.currentUser || !state.currentUser.email || state.currentUser.role !== 'student') return;
     try {
       const u = state.currentUser;
       await supabaseClient.rpc('sync_student_progress', {
@@ -2540,30 +2573,137 @@ const App = (() => {
     }
   }
 
-  function handleAuthenticatedExternalUser(profile) {
+  async function handleAuthenticatedExternalUser(profile) {
     const cfg = getAuthConfig();
-    const emailDomain = (profile.email || '').split('@')[1]?.toLowerCase();
+    const cleanEmail = String(profile.email || '').toLowerCase().trim();
+    const emailDomain = cleanEmail.split('@')[1]?.toLowerCase();
+
     if (cfg.allowedDomains.length > 0 && emailDomain && !cfg.allowedDomains.includes(emailDomain)) {
-      showToast(`❌ Domain email @${emailDomain} tidak diizinkan. Gunakan email resmi sekolah.`);
+      if (supabaseClient) {
+        try { await supabaseClient.auth.signOut(); } catch (e) {}
+      }
+      showToast(`❌ Domain email @${emailDomain} tidak diizinkan.`);
       return;
     }
 
-    // Cek apakah murid ini sudah pernah login dan tersimpan di daftar akun lokal
-    const existing = window.CLUB_AKL_DATA.oauthAccounts.find(
-      (a) => a.email.toLowerCase() === profile.email.toLowerCase()
-    );
+    const loginIntent = localStorage.getItem('club_akl_login_intent') || 'student';
 
-    if (existing) {
-      state.currentUser = structuredClone(existing);
+    // ========================================================================
+    // JALUR 1: LOGIN KHUSUS ADMIN (Hanya Akun Pemilik yang Diizinkan)
+    // ========================================================================
+    if (loginIntent === 'admin') {
+      let isAdminAllowed = false;
+
+      // 1. Jika ADMIN_EMAILS sudah diisi secara eksplisit di config.js, wajib cocok
+      if (Array.isArray(window.CLUB_AKL_CONFIG?.ADMIN_EMAILS) && window.CLUB_AKL_CONFIG.ADMIN_EMAILS.length > 0) {
+        const explicitList = window.CLUB_AKL_CONFIG.ADMIN_EMAILS.map((e) => String(e).toLowerCase().trim());
+        isAdminAllowed = explicitList.includes(cleanEmail);
+      } else if (supabaseClient) {
+        // 2. Verifikasi ke database terpusat Supabase (hanya 1 akun Admin utama yang diizinkan)
+        try {
+          const { data, error } = await supabaseClient.rpc('verify_admin_google_login', {
+            p_email: cleanEmail,
+            p_google_id: profile.google_id || profile.id || '',
+            p_full_name: profile.full_name || ''
+          });
+          if (!error && data && data.allowed === true) {
+            isAdminAllowed = true;
+            if (data.owner_email) {
+              localStorage.setItem('club_akl_owner_admin_email', data.owner_email);
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (!isAdminAllowed) {
+        // Tolak keras akun selain Admin utama dari jalur login Admin!
+        if (supabaseClient) {
+          try { await supabaseClient.auth.signOut(); } catch (e) {}
+        }
+        localStorage.removeItem('club_akl_login_intent');
+        state.currentUser = null;
+        state.currentView = 'beranda';
+        saveState();
+        renderAll();
+        openAdminDeniedModal(cleanEmail);
+        return;
+      }
+
+      // Login Admin berhasil (Akun pemilik terverifikasi)
+      localStorage.setItem('club_akl_owner_admin_email', cleanEmail);
+      state.currentUser = {
+        id: profile.id || `usr-admin-${Date.now()}`,
+        google_id: profile.google_id || `google-admin-${Date.now()}`,
+        email: cleanEmail,
+        full_name: profile.full_name || 'Admin Utama Club AKL',
+        nis: 'ADMIN',
+        role: 'super_admin',
+        grade: 'XII',
+        is_competition_team: false,
+        total_xp: 0,
+        weekly_xp: 0,
+        current_streak: 0,
+        longest_streak: 0,
+        streak_freezes: 0,
+        last_quiz_date: null,
+        avg_duration_sec: 0,
+        is_onboarded: true,
+        badge_label: 'Admin Utama Terautentikasi'
+      };
+      state.currentView = 'admin';
+      closeModal();
+      saveState();
+      renderAll();
+      showToast(`🛡️ Login Jalur Admin Berhasil: ${state.currentUser.full_name} (${cleanEmail})`);
+      return;
+    }
+
+    // ========================================================================
+    // JALUR 2: LOGIN SISWA (Seluruh Murid via Google OAuth 2.0)
+    // ========================================================================
+    let existingDbStudent = null;
+    if (supabaseClient) {
+      try {
+        const { data } = await supabaseClient
+          .from('users')
+          .select('*')
+          .eq('email', cleanEmail)
+          .maybeSingle();
+        if (data && data.is_onboarded) {
+          existingDbStudent = data;
+        }
+      } catch (e) {}
+    }
+
+    if (existingDbStudent) {
+      state.currentUser = {
+        id: existingDbStudent.id || profile.id,
+        google_id: existingDbStudent.google_id || profile.google_id,
+        email: cleanEmail,
+        full_name: existingDbStudent.full_name || profile.full_name,
+        nis: existingDbStudent.nis || '',
+        role: 'student',
+        grade: existingDbStudent.grade || 'X',
+        is_competition_team: Boolean(existingDbStudent.is_competition_team),
+        total_xp: Number(existingDbStudent.total_xp || 0),
+        weekly_xp: Number(existingDbStudent.weekly_xp || 0),
+        current_streak: Number(existingDbStudent.current_streak || 0),
+        longest_streak: Number(existingDbStudent.longest_streak || 0),
+        streak_freezes: Number(existingDbStudent.streak_freezes || 0),
+        avg_duration_sec: Number(existingDbStudent.avg_duration_sec || 420),
+        is_onboarded: true,
+        badge_label: 'Akun Google Siswa Terautentikasi'
+      };
+    } else if (state.currentUser && state.currentUser.email === cleanEmail && state.currentUser.role === 'student') {
+      // Pertahankan progres siswa yang sudah ada di perangkat ini
     } else {
-      const assignedRole = resolveRoleByEmail(profile.email);
-      const newStudent = {
+      state.currentUser = {
         id: profile.id || `usr-${Date.now()}`,
         google_id: profile.google_id || `google-${Date.now()}`,
-        email: profile.email,
+        email: cleanEmail,
         full_name: profile.full_name,
         nis: '',
-        role: assignedRole,
+        role: 'student',
         grade: 'X',
         is_competition_team: false,
         total_xp: 0,
@@ -2573,11 +2713,13 @@ const App = (() => {
         streak_freezes: 0,
         last_quiz_date: null,
         avg_duration_sec: 0,
-        is_onboarded: assignedRole !== 'student', // Murid baru wajib melewati layar Onboarding (FR-AUTH-02)
-        badge_label: assignedRole === 'student' ? 'Akun Google Siswa Terautentikasi' : 'Mentor / Admin Terautentikasi'
+        is_onboarded: false,
+        badge_label: 'Akun Google Siswa Terautentikasi'
       };
-      window.CLUB_AKL_DATA.oauthAccounts.unshift(newStudent);
-      state.currentUser = structuredClone(newStudent);
+    }
+
+    if (state.currentView === 'admin') {
+      state.currentView = 'beranda';
     }
 
     closeModal();
@@ -2587,17 +2729,23 @@ const App = (() => {
     if (!state.currentUser.is_onboarded) {
       openOnboardingModal();
     } else {
-      showToast(`✅ Login Google Berhasil: ${state.currentUser.full_name} (${state.currentUser.email})`);
+      showToast(`✅ Login Siswa Berhasil: ${state.currentUser.full_name} (${state.currentUser.email})`);
     }
   }
 
-  async function triggerRealSupabaseGoogleOAuth() {
+  async function triggerRealSupabaseGoogleOAuth(intent = 'student') {
+    const selectedIntent = intent === 'admin' ? 'admin' : 'student';
+    localStorage.setItem('club_akl_login_intent', selectedIntent);
+
     const cfg = getAuthConfig();
     if (supabaseClient) {
       const { error } = await supabaseClient.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin + window.location.pathname
+          redirectTo: window.location.origin + window.location.pathname,
+          queryParams: {
+            prompt: 'select_account'
+          }
         }
       });
       if (error) showToast(`❌ Supabase OAuth Error: ${error.message}`);
@@ -2610,41 +2758,31 @@ const App = (() => {
     openGoogleSetupWizardModal();
   }
 
-  function loginWithCustomStudentGoogleForm(e) {
-    e.preventDefault();
-    const name = document.getElementById('custom-google-name').value.trim();
-    const email = document.getElementById('custom-google-email').value.trim();
-    if (!name || !email) return;
-    handleAuthenticatedExternalUser({
-      id: `usr-student-${Date.now()}`,
-      google_id: `google-${Date.now()}`,
-      email,
-      full_name: name
-    });
-  }
+  function loginWithCustomStudentGoogleForm() {}
+  function loginWithGoogleAccountIdx() {}
 
   // ==========================================================================
-  // MODALS (GOOGLE OAUTH 2.0, ONBOARDING FR-AUTH-02, TABLE UPLOADER, PWA)
+  // MODALS (2 JALUR GOOGLE OAUTH 2.0, ONBOARDING FR-AUTH-02, TABLE UPLOADER)
   // ==========================================================================
   function closeModal() {
     const root = document.getElementById('modal-root');
     if (root) root.innerHTML = '';
   }
 
-  function openGoogleLoginModal(reasonText = '') {
+  function openGoogleLoginModal(reasonText = '', preferredPath = 'student') {
     const root = document.getElementById('modal-root');
     if (!root) return;
-    const cfg = getAuthConfig();
+    const isFocusAdmin = preferredPath === 'admin';
 
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
-        <div class="modal-panel" onclick="event.stopPropagation()">
+        <div class="modal-panel modal-xl" style="max-width: 680px;" onclick="event.stopPropagation()">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
             <div style="display: flex; align-items: center; gap: 10px;">
               <img src="./assets/logo-akl.png" alt="Logo Club AKL" class="brand-logo-img" />
               <div>
-                <div style="font-weight: 800; font-size: 1.05rem;">Masuk ke Portal Club AKL</div>
-                <div style="font-size: 0.76rem; color: var(--text-secondary);">FR-AUTH-01 • Autentikasi Resmi Google OAuth 2.0</div>
+                <div style="font-weight: 800; font-size: 1.1rem;">Pilih Jalur Login Portal Club AKL</div>
+                <div style="font-size: 0.76rem; color: var(--text-secondary);">FR-AUTH-01 • 100% Login Akun Google (Tanpa Akun Prasetel)</div>
               </div>
             </div>
             <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeModal()">✕</button>
@@ -2656,28 +2794,68 @@ const App = (() => {
               : ''
           }
 
-          <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 18px; line-height: 1.55;">
-            Gunakan akun Google pribadi atau sekolah (<code>@gmail.com</code>, <code>@belajar.id</code>, atau <code>@smkpltarcisius.sch.id</code>) untuk mengakses Modul PDF, Video Pembahasan, Kuis Harian 24-Jam, dan Leaderboard.
-          </p>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); gap: 14px; margin-top: 8px;">
+            <!-- JALUR 1: LOGIN SISWA -->
+            <div style="background: var(--bg-subtle); border: 2px solid ${!isFocusAdmin ? 'var(--accent-emerald)' : 'var(--border-color)'}; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;">
+              <div>
+                <span class="badge badge-emerald" style="margin-bottom: 8px;">JALUR 1 • UNTUK SELURUH MURID</span>
+                <h3 style="font-size: 1.08rem; margin-bottom: 6px;">👨‍🎓 Login Siswa AKL</h3>
+                <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 16px;">
+                  Masuk menggunakan akun Google pribadi atau sekolah (<code>@gmail.com</code> / <code>@belajar.id</code>) untuk mengakses Modul PDF, Video Pembahasan, Kuis Harian 24-Jam, dan Leaderboard.
+                </p>
+              </div>
+              <button type="button" class="google-oauth-btn" style="width: 100%; justify-content: center;" onclick="App.triggerRealSupabaseGoogleOAuth('student')">
+                <span class="google-icon-wrap">
+                  <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+                </span>
+                <span>Masuk sebagai Siswa</span>
+              </button>
+            </div>
 
-          <button type="button" class="google-oauth-btn" style="width: 100%; justify-content: center;" onclick="App.triggerRealSupabaseGoogleOAuth()">
-            <span class="google-icon-wrap">
-              <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-            </span>
-            <span>Lanjutkan dengan Google</span>
-          </button>
-
-          <div id="gis-button-render-slot" style="margin-top: 10px; display: flex; justify-content: center;"></div>
+            <!-- JALUR 2: LOGIN KHUSUS ADMIN -->
+            <div style="background: var(--bg-subtle); border: 2px solid ${isFocusAdmin ? 'var(--accent-amber)' : 'var(--border-color)'}; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;">
+              <div>
+                <span class="badge badge-amber" style="margin-bottom: 8px;">JALUR 2 • TERKUNCI KHUSUS ADMIN</span>
+                <h3 style="font-size: 1.08rem; margin-bottom: 6px;">🛡️ Login Admin Utama</h3>
+                <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 16px;">
+                  Khusus pengelola utama untuk mengelola Bank Soal (Multi-Doc AI Parser), Kalender Kuis 24-Jam, dan Modul PDF. <strong>Akun siswa tidak diperbolehkan masuk melalui jalur ini.</strong>
+                </p>
+              </div>
+              <button type="button" class="google-oauth-btn" style="width: 100%; justify-content: center; border-color: var(--accent-amber);" onclick="App.triggerRealSupabaseGoogleOAuth('admin')">
+                <span class="google-icon-wrap">
+                  <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+                </span>
+                <span>Masuk sebagai Admin</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     `;
+  }
 
-    if (cfg.googleClientId && window.google && window.google.accounts && window.google.accounts.id) {
-      const slot = document.getElementById('gis-button-render-slot');
-      if (slot) {
-        window.google.accounts.id.renderButton(slot, { theme: 'outline', size: 'large', width: 360 });
-      }
-    }
+  function openAdminDeniedModal(attemptedEmail) {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="App.closeModal()">
+        <div class="modal-panel" onclick="event.stopPropagation()">
+          <span class="badge" style="background: rgba(220, 38, 38, 0.12); color: var(--accent-danger); border: 1px solid var(--accent-danger); margin-bottom: 10px;">
+            🚫 AKSES JALUR ADMIN DITOLAK
+          </span>
+          <h3 style="font-size: 1.25rem; margin-bottom: 8px;">Akun Google Ini Tidak Diizinkan Masuk sebagai Admin</h3>
+          <p style="font-size: 0.88rem; color: var(--text-secondary); line-height: 1.55; margin-bottom: 16px;">
+            Akun <strong>${escapeHtml(attemptedEmail)}</strong> bukan akun Admin utama Portal Club AKL. Sesuai kebijakan keamanan, hanya 1 akun Google Admin utama yang diperbolehkan masuk melalui Jalur Admin.
+          </p>
+          <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline" onclick="App.closeModal()">Tutup</button>
+            <button type="button" class="btn btn-emerald" onclick="App.closeModal(); App.triggerRealSupabaseGoogleOAuth('student');">
+              👨‍🎓 Masuk Melalui Jalur Login Siswa →
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function openGoogleSetupWizardModal() {
@@ -2689,52 +2867,31 @@ const App = (() => {
         <div class="modal-panel modal-xl" onclick="event.stopPropagation()">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
             <div>
-              <span class="badge badge-emerald">PANDUAN &amp; KONFIGURASI GOOGLE OAUTH 2.0 (RP 0 / GRATIS)</span>
-              <h3 style="font-size: 1.25rem; margin-top: 4px;">Aktifkan Login Akun Google Asli untuk Seluruh Murid</h3>
+              <span class="badge badge-emerald">KONFIGURASI GOOGLE OAUTH 2.0 &amp; SUPABASE</span>
+              <h3 style="font-size: 1.25rem; margin-top: 4px;">Pengaturan Koneksi Supabase Auth</h3>
             </div>
             <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeModal()">✕ Tutup</button>
           </div>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 18px;">
-            <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-weight: 800; font-size: 0.86rem; margin-bottom: 4px;">Langkah 1: Google Cloud Console</div>
-              <p style="font-size: 0.78rem; color: var(--text-secondary);">
-                Buka <code>console.cloud.google.com</code> → <strong>APIs &amp; Services → Credentials → Create OAuth Client ID (Web Application)</strong>. Salin <strong>Client ID</strong> &amp; <strong>Client Secret</strong>.
-              </p>
-            </div>
-            <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-weight: 800; font-size: 0.86rem; margin-bottom: 4px;">Langkah 2: Supabase Auth &amp; Database</div>
-              <p style="font-size: 0.78rem; color: var(--text-secondary);">
-                Buka <code>supabase.com</code> → <strong>Authentication → Providers → Google (Enable)</strong>. Jalankan file <code>supabase/schema.sql</code> pada menu <strong>SQL Editor</strong>.
-              </p>
-            </div>
-            <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-weight: 800; font-size: 0.86rem; margin-bottom: 4px;">Langkah 3: Hosting Online (Vercel)</div>
-              <p style="font-size: 0.78rem; color: var(--text-secondary);">
-                Unggah folder proyek ke <code>vercel.com</code> atau <code>pages.cloudflare.com</code> agar murid dapat mengakses URL dari HP masing-masing.
-              </p>
-            </div>
-          </div>
-
           <form onsubmit="App.saveGoogleOAuthConfig(event)" style="display: flex; flex-direction: column; gap: 12px;">
             <div>
-              <label class="form-label">Google OAuth Client ID (Opsional untuk Direct Google Pop-up):</label>
-              <input type="text" id="cfg-google-client-id" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.googleClientId)}" placeholder="1234567890-abcdefg.apps.googleusercontent.com" />
+              <label class="form-label">Google OAuth Client ID (Opsional):</label>
+              <input type="text" id="cfg-google-client-id" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.googleClientId)}" />
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
               <div>
-                <label class="form-label">Supabase Project URL (Untuk Sinkronisasi Database Antar HP):</label>
-                <input type="url" id="cfg-supabase-url" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.supabaseUrl)}" placeholder="https://xyzcompany.supabase.co" />
+                <label class="form-label">Supabase Project URL:</label>
+                <input type="url" id="cfg-supabase-url" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.supabaseUrl)}" />
               </div>
               <div>
                 <label class="form-label">Supabase Anon Public Key:</label>
-                <input type="text" id="cfg-supabase-key" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.supabaseAnonKey)}" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." />
+                <input type="text" id="cfg-supabase-key" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem;" value="${escapeHtml(cfg.supabaseAnonKey)}" />
               </div>
             </div>
 
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
               <button type="button" class="btn btn-outline" onclick="App.closeModal()">Tutup</button>
-              <button type="submit" class="btn btn-emerald">💾 Simpan &amp; Aktifkan Google OAuth</button>
+              <button type="submit" class="btn btn-emerald">💾 Simpan Konfigurasi</button>
             </div>
           </form>
         </div>
@@ -2757,28 +2914,13 @@ const App = (() => {
     showToast('✅ Konfigurasi Google OAuth 2.0 & Supabase berhasil disimpan!');
   }
 
-  function loginWithGoogleAccountIdx(idx) {
-    const acc = window.CLUB_AKL_DATA.oauthAccounts[idx];
-    if (!acc) return;
-    state.currentUser = structuredClone(acc);
-    closeModal();
-    saveState();
-    renderAll();
-
-    if (!state.currentUser.is_onboarded) {
-      openOnboardingModal();
-    } else {
-      showToast(`✅ Berhasil login via Google OAuth 2.0 sebagai ${state.currentUser.full_name}`);
-    }
-  }
-
   // FR-AUTH-02: First-Time Student Onboarding Modal
   function openOnboardingModal() {
     const u = state.currentUser || {
-      full_name: 'Rafael Pratama Wijaya',
+      full_name: '',
       grade: 'X',
       is_competition_team: false,
-      nis: '250109'
+      nis: ''
     };
     const root = document.getElementById('modal-root');
     if (!root) return;
@@ -2794,7 +2936,7 @@ const App = (() => {
           <form onsubmit="App.submitOnboardingForm(event)" style="display: flex; flex-direction: column; gap: 14px;">
             <div>
               <label class="form-label" for="onb-name">(a) Nama Lengkap Sesuai Absen:</label>
-              <input type="text" id="onb-name" class="form-input" required value="${escapeHtml(u.full_name)}" placeholder="Contoh: Rafael Pratama Wijaya" />
+              <input type="text" id="onb-name" class="form-input" required value="${escapeHtml(u.full_name)}" placeholder="Masukkan nama lengkap Anda" />
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
@@ -2808,7 +2950,7 @@ const App = (() => {
               </div>
               <div>
                 <label class="form-label" for="onb-nis">(d) Nomor Induk Siswa (NIS / Absen):</label>
-                <input type="text" id="onb-nis" class="form-input tabular-nums" required value="${escapeHtml(u.nis || '250114')}" placeholder="Contoh: 250114" />
+                <input type="text" id="onb-nis" class="form-input tabular-nums" required value="${escapeHtml(u.nis || '')}" placeholder="Contoh: 250114" />
               </div>
             </div>
 
@@ -2834,17 +2976,15 @@ const App = (() => {
 
   function submitOnboardingForm(e) {
     e.preventDefault();
+    if (!state.currentUser) return;
     const name = document.getElementById('onb-name').value.trim();
     const grade = document.getElementById('onb-grade').value;
     const nis = document.getElementById('onb-nis').value.trim();
     const isComp = document.getElementById('onb-team').value === 'competition';
 
-    if (!state.currentUser) {
-      state.currentUser = structuredClone(window.CLUB_AKL_DATA.oauthAccounts[1]);
-    }
-    state.currentUser.full_name = name || 'Siswa Club AKL';
+    state.currentUser.full_name = name || state.currentUser.full_name || 'Siswa Club AKL';
     state.currentUser.grade = grade;
-    state.currentUser.nis = nis || '250101';
+    state.currentUser.nis = nis;
     state.currentUser.is_competition_team = isComp;
     state.currentUser.is_onboarded = true;
     if (!state.currentUser.total_xp) {
@@ -3056,16 +3196,15 @@ Utang Dagang | — | 19.200.000</textarea>
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
         <div class="modal-panel" onclick="event.stopPropagation()">
-          <span class="badge badge-amber" style="margin-bottom: 8px;">KONTROL AKSES BERBASIS PERAN (RBAC BAB 2.2)</span>
-          <h3 style="font-size: 1.22rem; margin-bottom: 8px;">Halaman Khusus Mentor / Admin Konten</h3>
+          <span class="badge" style="background: rgba(220, 38, 38, 0.12); color: var(--accent-danger); border: 1px solid var(--accent-danger); margin-bottom: 8px;">
+            🚫 AKSES ADMIN DITOLAK (RBAC BAB 2.2)
+          </span>
+          <h3 style="font-size: 1.22rem; margin-bottom: 8px;">Halaman Ini Terkunci Khusus Akun Admin Utama</h3>
           <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 18px;">
-            Saat ini Anda login sebagai <strong>Siswa (${escapeHtml(state.currentUser.full_name)})</strong>. Sesuai matriks RBAC PRD BAB 2.2, hanya akun ber-role <strong>Mentor / Admin</strong> atau <strong>Super Admin</strong> yang dapat mengakses Admin CMS &amp; Multi-Document Question Parser.
+            Saat ini Anda login melalui <strong>Jalur Siswa (${escapeHtml(state.currentUser.full_name)})</strong>. Sesuai kebijakan keamanan, akun siswa tidak diperbolehkan mengakses halaman Admin CMS.
           </p>
           <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-outline" onclick="App.closeModal()">Tetap sebagai Siswa</button>
-            <button type="button" class="btn btn-primary" onclick="App.closeModal(); App.switchRolePreset('admin');">
-              🛠️ Beralih ke Akun Mentor / Admin Sekarang
-            </button>
+            <button type="button" class="btn btn-primary" onclick="App.closeModal()">Mengerti &amp; Kembali Belajar</button>
           </div>
         </div>
       </div>
@@ -3078,13 +3217,14 @@ Utang Dagang | — | 19.200.000</textarea>
       return;
     }
     const u = state.currentUser;
+    const isAdminUser = u.role === 'admin' || u.role === 'super_admin';
     const root = document.getElementById('modal-root');
     if (!root) return;
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
         <div class="modal-panel" onclick="event.stopPropagation()">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-            <h3 style="font-size: 1.2rem;">Profil Anggota Club AKL</h3>
+            <h3 style="font-size: 1.2rem;">Profil Sesi Google OAuth</h3>
             <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeModal()">✕</button>
           </div>
 
@@ -3092,19 +3232,27 @@ Utang Dagang | — | 19.200.000</textarea>
             <div style="font-weight: 800; font-size: 1.1rem;">${escapeHtml(u.full_name)}</div>
             <div style="font-size: 0.82rem; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 8px;">${escapeHtml(u.email)}</div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-              <span class="badge badge-monochrome">Role: ${getRoleLabel(u.role)}</span>
-              <span class="badge badge-monochrome">Kelas ${escapeHtml(u.grade || 'XI')} AKL</span>
-              <span class="badge badge-emerald tabular-nums">🔥 Streak ${u.current_streak} Hari</span>
-              <span class="badge badge-amber tabular-nums">⚡ ${formatNum(u.total_xp)} XP</span>
+              <span class="badge ${isAdminUser ? 'badge-amber' : 'badge-monochrome'}">Jalur: ${getRoleLabel(u.role)}</span>
+              ${
+                !isAdminUser
+                  ? `
+                <span class="badge badge-monochrome">Kelas ${escapeHtml(u.grade || 'X')} AKL</span>
+                <span class="badge badge-emerald tabular-nums">🔥 Streak ${u.current_streak || 0} Hari</span>
+                <span class="badge badge-amber tabular-nums">⚡ ${formatNum(u.total_xp || 0)} XP</span>
+              `
+                  : `<span class="badge badge-emerald">🔒 Akses Penuh Admin CMS</span>`
+              }
             </div>
           </div>
 
           <div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="App.closeModal(); App.openOnboardingModal();">
-              ✏️ Edit Data Onboarding (Kelas / NIS)
-            </button>
+            ${
+              !isAdminUser
+                ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.closeModal(); App.openOnboardingModal();">✏️ Edit Data Profil (Kelas / NIS)</button>`
+                : `<div></div>`
+            }
             <button type="button" class="btn btn-danger btn-sm" onclick="App.closeModal(); App.switchRolePreset('guest');">
-              Keluar (Logout ke Guest)
+              Keluar dari Akun Google (Logout)
             </button>
           </div>
         </div>
