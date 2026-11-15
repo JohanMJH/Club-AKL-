@@ -6,14 +6,14 @@
   <meta name="theme-color" content="#111111" />
   <meta name="description" content="Club AKL — Portal Belajar Terpadu (Modul PDF & Video Pembahasan) dan Kuis Harian 24-Jam Akuntansi SMK PL Tarcisius. Terinspirasi dari Ruangguru & Zenius, 100% Akses Gratis Siswa." />
   <title>Club AKL — Portal Belajar & Kuis Harian Akuntansi SMK PL Tarcisius</title>
-  <link rel="manifest" href="./manifest.webmanifest?v=7.0" />
+  <link rel="manifest" href="./manifest.webmanifest?v=8.0" />
   <link rel="icon" type="image/png" href="./assets/logo-akl.png" />
   <link rel="apple-touch-icon" href="./assets/logo-akl.png" />
-  <link rel="stylesheet" href="./styles.css?v=7.0" />
+  <link rel="stylesheet" href="./styles.css?v=8.0" />
   <script>
     (function () {
       try {
-        if (localStorage.getItem('club_akl_sw_purged_v7') !== '1') {
+        if (localStorage.getItem('club_akl_sw_purged_v8') !== '1') {
           localStorage.removeItem('club_akl_tarcisius_prod_v1');
           localStorage.removeItem('club_akl_tarcisius_prod_v2');
           if ('caches' in window) {
@@ -24,11 +24,11 @@
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function (regs) {
               regs.forEach(function (r) { r.unregister(); });
-              localStorage.setItem('club_akl_sw_purged_v7', '1');
+              localStorage.setItem('club_akl_sw_purged_v8', '1');
               window.location.reload();
             });
           } else {
-            localStorage.setItem('club_akl_sw_purged_v7', '1');
+            localStorage.setItem('club_akl_sw_purged_v8', '1');
           }
         }
       } catch (e) {}
@@ -140,19 +140,20 @@
         <div class="header-actions">
           <!-- Indikator Gamifikasi Real-Time: Daily Streak & XP -->
           <button type="button" class="gamification-pill streak-pill tabular-nums" id="header-streak-pill" onclick="App.navigate('peringkat')" title="Daily Streak Aktif & Streak Freeze">
-            <span>🔥</span>
+            <span>Streak:</span>
             <span id="header-streak-val">14 Hari</span>
-            <span id="header-freeze-badge" style="font-size: 0.7rem; opacity: 0.85;">(🧊2)</span>
+            <span id="header-freeze-badge" style="font-size: 0.7rem; opacity: 0.85;">(Freeze: 2)</span>
           </button>
 
           <button type="button" class="gamification-pill xp-pill tabular-nums" id="header-xp-pill" onclick="App.navigate('peringkat')" title="Total Akumulasi XP">
-            <span>⚡</span>
             <span id="header-xp-val">2.840 XP</span>
           </button>
 
           <!-- Sun / Moon Dark Mode Toggle (PRD BAB 4.1) -->
           <button type="button" class="theme-toggle-btn" id="theme-toggle-btn" onclick="App.toggleTheme()" aria-label="Ubah Mode Terang atau Gelap" title="Ubah Mode Terang / Gelap (Dark Mode)">
-            <span id="theme-icon-slot">🌙</span>
+            <span id="theme-icon-slot" style="display: inline-flex; align-items: center; justify-content: center;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </span>
           </button>
 
           <!-- User Profile / Google Login Area -->
@@ -199,11 +200,13 @@
   <div id="modal-root"></div>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
-  <!-- SCRIPTS: Konfigurasi OAuth, Google Identity Services, Supabase SDK, Data & App -->
-  <script src="./config.js?v=7.0"></script>
+  <!-- SCRIPTS: Konfigurasi OAuth, Google Identity Services, Supabase SDK, PDF.js, Mammoth, Data & App -->
+  <script src="./config.js?v=8.0"></script>
   <script src="https://accounts.google.com/gsi/client"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./data.js?v=7.0"></script>
-  <script src="./app.js?v=7.0"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script src="./data.js?v=8.0"></script>
+  <script src="./app.js?v=8.0"></script>
 </body>
 </html>

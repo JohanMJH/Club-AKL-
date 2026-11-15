@@ -416,6 +416,8 @@ img {
 .main-viewport {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -730,9 +732,13 @@ img {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: 1.25fr 0.95fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
   gap: 32px;
   align-items: center;
+}
+
+.hero-grid > * {
+  min-width: 0;
 }
 
 .hero-eyebrow {
@@ -805,9 +811,13 @@ img {
    ============================================================================ */
 .dashboard-top-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 20px;
   margin-bottom: 24px;
+}
+
+.dashboard-top-grid > * {
+  min-width: 0;
 }
 
 .daily-quiz-spotlight {
@@ -940,9 +950,13 @@ img {
 /* Desktop Side-by-Side Module Study Workspace (PRD BAB 4.2 >= 1024px) */
 .study-workspace-grid {
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   gap: 22px;
   align-items: start;
+}
+
+.study-workspace-grid > * {
+  min-width: 0;
 }
 
 .video-player-frame {
@@ -1059,9 +1073,15 @@ img {
    ============================================================================ */
 .quiz-arena-layout {
   display: grid;
-  grid-template-columns: 1fr 310px;
-  gap: 22px;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 20px;
   align-items: start;
+  width: 100%;
+}
+
+.quiz-arena-layout > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .quiz-timer-banner {
@@ -1184,18 +1204,24 @@ img {
 
 .question-nav-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
+  width: 100%;
 }
 
 .q-num-btn {
-  height: 44px;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
   border-radius: 8px;
   border: 1px solid var(--border-color);
   background: var(--bg-subtle);
   font-weight: 700;
   font-size: 0.86rem;
   font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: all 0.14s ease;
 }
 
@@ -1490,6 +1516,13 @@ img {
 /* ============================================================================
    RESPONSIVE BREAKPOINTS (PRD BAB 4.2)
    ============================================================================ */
+@media (max-width: 1200px) {
+  .quiz-arena-layout {
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 16px;
+  }
+}
+
 @media (max-width: 1023px) {
   .desktop-sidebar {
     display: none;
