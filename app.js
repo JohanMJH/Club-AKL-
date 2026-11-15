@@ -70,7 +70,7 @@ const App = (() => {
     // Register Service Worker for PWA (Network-First + Bypass HTTP Cache)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=6.0', { updateViaCache: 'none' })
+        .register('./sw.js?v=7.0', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -286,10 +286,10 @@ const App = (() => {
     const titles = {
       beranda: state.currentUser ? 'Beranda & Ringkasan Progres' : 'Portal Belajar & Kuis Harian Club AKL',
       materi: 'Katalog Materi Belajar (Modul PDF & Video Pembahasan)',
-      kuis: 'Mesin Kuis Harian 24-Jam (1 Paket Seragam WIB)',
+      kuis: 'Kuis Harian Akuntansi',
       peringkat: 'Papan Peringkat (Leaderboard) & Daily Streak',
       admin: 'Admin CMS Dashboard & Multi-Document Question Parser',
-      blueprint: 'Cetak Biru Arsitektur Serverless (Rp 0/Bln) & Skema Database'
+      blueprint: 'Arsitektur & Skema Database'
     };
     const titleEl = document.getElementById('header-page-title');
     if (titleEl) titleEl.textContent = titles[state.currentView] || 'Club AKL';
@@ -365,7 +365,7 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // 1. GUEST LANDING PAGE VIEW (FR-AUTH-01 & BAB 1.2 BENCHMARKING)
+  // 1. GUEST LANDING PAGE VIEW (FR-AUTH-01)
   // ==========================================================================
   function renderGuestLandingView() {
     return `
@@ -374,13 +374,12 @@ const App = (() => {
           <div>
             <div class="hero-eyebrow">
               <span>🏛️ PROGRAM KEAHLIAN AKUNTANSI &amp; KEUANGAN LEMBAGA (AKL)</span>
-              <span class="badge badge-emerald">100% Akses Gratis Siswa</span>
             </div>
             <h1 class="hero-title">
-              Pusat Belajar Modul PDF, Video Pembahasan &amp; Kuis Harian 24-Jam Club AKL.
+              Pusat Belajar Modul PDF, Video Pembahasan &amp; Kuis Harian Club AKL.
             </h1>
             <p class="hero-subtitle">
-              Dirancang khusus untuk siswa Akuntansi <strong>SMK PL Tarcisius</strong>. Menggabungkan ketajaman konsep &amp; pembahasan langkah demi langkah ala <strong>Zenius</strong> dengan struktur kurikulum berjenjang &amp; gamifikasi <em>Daily Streak</em> ala <strong>Ruangguru</strong> — <strong>tanpa paywall atau biaya langganan</strong>.
+              Portal belajar terpadu untuk siswa Akuntansi <strong>SMK PL Tarcisius</strong> dalam mempelajari modul materi, video pembahasan, serta latihan kuis akuntansi harian.
             </p>
 
             <div class="hero-cta-row">
@@ -395,26 +394,11 @@ const App = (() => {
                 <span>🛡️ Jalur Login Khusus Admin</span>
               </button>
             </div>
-
-            <div class="hero-trust-strip">
-              <div>
-                <div class="trust-metric-value tabular-nums">4 Jalur</div>
-                <div class="trust-metric-label">Kelas X, XI, XII &amp; Tim Lomba LKS/Olimpiade</div>
-              </div>
-              <div>
-                <div class="trust-metric-value tabular-nums">24 Jam</div>
-                <div class="trust-metric-label">Siklus Paket Kuis Harian Seragam (00:00 WIB)</div>
-              </div>
-              <div>
-                <div class="trust-metric-value tabular-nums">Rp 0 / Bln</div>
-                <div class="trust-metric-label">Tanpa Paywall • Bebas Akses Seluruh Modul</div>
-              </div>
-            </div>
           </div>
 
           <!-- Right Preview Panel -->
-          <div class="hero-preview-panel">
-            <div style="display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 14px;">
+          <div class="hero-preview-panel" style="justify-content: center;">
+            <div style="display: flex; align-items: center; gap: 14px;">
               <img src="./assets/logo-akl.png" alt="Logo Resmi Akuntansi SMK PL Tarcisius" class="hero-logo-showcase" />
               <div>
                 <span class="badge badge-monochrome" style="margin-bottom: 6px;">IDENTITAS RESMI</span>
@@ -422,66 +406,6 @@ const App = (() => {
                 <p style="font-size: 0.82rem; color: var(--text-secondary);">Portal Terpadu Persiapan Ujian Sekolah, LKS SMK &amp; Olimpiade Akuntansi</p>
               </div>
             </div>
-
-            <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span class="badge badge-emerald">🔥 KUIS HARIAN HARI INI</span>
-                <span class="tabular-nums" style="font-size: 0.78rem; font-weight: 700; color: var(--text-secondary);">10 Soal PG • 15 Menit</span>
-              </div>
-              <div style="font-weight: 700; font-size: 0.92rem; margin-bottom: 6px;">
-                ${escapeHtml(window.CLUB_AKL_DATA.dailyQuizPackage.title)}
-              </div>
-              <div style="font-size: 0.8rem; color: var(--text-secondary);">
-                Dilengkapi tabel Neraca Saldo, Rekonsiliasi Bank, HPP Manufaktur, serta pembahasan Jurnal Debit/Kredit instan setelah submit.
-              </div>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-              <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
-                <div style="font-size: 0.74rem; color: var(--text-secondary); font-weight: 600;">Inspirasi Zenius</div>
-                <div style="font-weight: 700; font-size: 0.86rem; margin-top: 2px;">Video Chapter &amp; Bedah Jurnal Runtut</div>
-              </div>
-              <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
-                <div style="font-size: 0.74rem; color: var(--text-secondary); font-weight: 600;">Inspirasi Ruangguru</div>
-                <div style="font-weight: 700; font-size: 0.86rem; margin-top: 2px;">Daily Streak, Freeze, XP &amp; Leaderboard</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Benchmarking Section (BAB 1.2 PRD) -->
-      <section style="margin-bottom: 28px;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
-          <div>
-            <span class="badge badge-monochrome">STANDAR KURIKULUM &amp; PEMBELAJARAN</span>
-            <h2 style="font-size: 1.4rem; margin-top: 6px;">Mengadopsi Standar Terbaik EdTech Nasional Tanpa Paywall</h2>
-          </div>
-        </div>
-
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
-          <div class="card">
-            <span class="badge badge-emerald" style="margin-bottom: 10px;">1. Kejernihan Konsep (Referensi Zenius)</span>
-            <h3 style="font-size: 1.05rem; margin-bottom: 8px;">Fokus Modul PDF, Video Chapter &amp; Pembahasan Jurnal</h3>
-            <p style="font-size: 0.88rem; color: var(--text-secondary);">
-              Tanpa artikel teks panjang yang membosankan. Setiap bab langsung menyajikan <strong>Modul PDF siap unduh</strong> dan <strong>Video Pembahasan ber-timestamp</strong>, ditambah ilustrasi tabel Jurnal Debit/Kredit langkah demi langkah.
-            </p>
-          </div>
-
-          <div class="card">
-            <span class="badge badge-amber" style="margin-bottom: 10px;">2. Kurikulum &amp; Retensi (Referensi Ruangguru)</span>
-            <h3 style="font-size: 1.05rem; margin-bottom: 8px;">4 Jalur Kelas (X, XI, XII, Lomba) &amp; Gamifikasi Harian</h3>
-            <p style="font-size: 0.88rem; color: var(--text-secondary);">
-              Membangun kebiasaan latihan soal lewat mekanisme <strong>Daily Streak</strong>, <strong>Streak Freeze</strong> otomatis tiap 7 hari, bonus XP kecepatan &amp; akurasi, serta kompetisi sehat di <strong>Leaderboard</strong> mingguan &amp; antar kelas.
-            </p>
-          </div>
-
-          <div class="card">
-            <span class="badge badge-monochrome" style="margin-bottom: 10px;">3. Admin CMS &amp; Multi-Doc AI Parser</span>
-            <h3 style="font-size: 1.05rem; margin-bottom: 8px;">Impor Soal Word (.docx), PDF &amp; Excel dalam &lt; 3 Menit</h3>
-            <p style="font-size: 0.88rem; color: var(--text-secondary);">
-              Mentor dan guru pembina tidak perlu mengetik ulang soal satu per satu. Unggah dokumen bank soal, koreksi di layar <em>Interactive Staging Preview</em>, sisipkan gambar tabel neraca, lalu jadwalkan ke kalender 30 hari.
-            </p>
           </div>
         </div>
       </section>
@@ -537,7 +461,7 @@ const App = (() => {
           <div>
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
               <span class="badge ${quizDoneToday ? 'badge-emerald' : 'badge-amber'}">
-                ${quizDoneToday ? '✅ KUIS HARIAN SELESAI DIKERJAKAN' : '⏳ PAKET KUIS HARIAN 24-JAM AKTIF'}
+                ${quizDoneToday ? '✅ KUIS HARIAN SELESAI DIKERJAKAN' : '⏳ KUIS HARIAN AKTIF'}
               </span>
               <span class="tabular-nums" style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; color: var(--text-secondary);">
                 ID: ${quizPkg.package_code} • Durasi 15 Menit
@@ -649,7 +573,7 @@ const App = (() => {
       <div class="card" style="margin-bottom: 24px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-monochrome">KURIKULUM TERSTRUKTUR 4 JALUR</span>
+            <span class="badge badge-monochrome">KURIKULUM AKUNTANSI</span>
             <h2 style="font-size: 1.25rem; margin-top: 4px;">Progres Modul PDF &amp; Video Pembahasan Anda</h2>
           </div>
           <div style="display: flex; align-items: center; gap: 12px;">
@@ -1270,7 +1194,7 @@ const App = (() => {
       return `
         <div class="card" style="max-width: 840px; margin: 0 auto; border: 2px solid var(--text-primary); padding: 30px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;">
-            <span class="badge badge-emerald">🔥 SIKLUS PAKET SERAGAM 24-JAM (FR-QUIZ-02)</span>
+            <span class="badge badge-emerald">🔥 KUIS HARIAN AKUNTANSI</span>
             <span class="badge badge-monochrome tabular-nums">ID Paket: ${pkg.package_code}</span>
           </div>
 

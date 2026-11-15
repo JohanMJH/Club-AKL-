@@ -6,14 +6,14 @@
   <meta name="theme-color" content="#111111" />
   <meta name="description" content="Club AKL — Portal Belajar Terpadu (Modul PDF & Video Pembahasan) dan Kuis Harian 24-Jam Akuntansi SMK PL Tarcisius. Terinspirasi dari Ruangguru & Zenius, 100% Akses Gratis Siswa." />
   <title>Club AKL — Portal Belajar & Kuis Harian Akuntansi SMK PL Tarcisius</title>
-  <link rel="manifest" href="./manifest.webmanifest?v=6.0" />
+  <link rel="manifest" href="./manifest.webmanifest?v=7.0" />
   <link rel="icon" type="image/png" href="./assets/logo-akl.png" />
   <link rel="apple-touch-icon" href="./assets/logo-akl.png" />
-  <link rel="stylesheet" href="./styles.css?v=6.0" />
+  <link rel="stylesheet" href="./styles.css?v=7.0" />
   <script>
     (function () {
       try {
-        if (localStorage.getItem('club_akl_sw_purged_v6') !== '1') {
+        if (localStorage.getItem('club_akl_sw_purged_v7') !== '1') {
           localStorage.removeItem('club_akl_tarcisius_prod_v1');
           localStorage.removeItem('club_akl_tarcisius_prod_v2');
           if ('caches' in window) {
@@ -24,11 +24,11 @@
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function (regs) {
               regs.forEach(function (r) { r.unregister(); });
-              localStorage.setItem('club_akl_sw_purged_v6', '1');
+              localStorage.setItem('club_akl_sw_purged_v7', '1');
               window.location.reload();
             });
           } else {
-            localStorage.setItem('club_akl_sw_purged_v6', '1');
+            localStorage.setItem('club_akl_sw_purged_v7', '1');
           }
         }
       } catch (e) {}
@@ -86,15 +86,13 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
             <span>Materi PDF & Video</span>
           </span>
-          <span class="nav-item-badge tabular-nums" id="sidebar-materi-badge">12 Bab</span>
         </button>
 
         <button type="button" class="nav-item-btn" data-nav="kuis" onclick="App.navigate('kuis')">
           <span class="nav-item-left">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-            <span>Kuis Harian 24-Jam</span>
+            <span>Kuis Harian</span>
           </span>
-          <span class="nav-item-badge" id="sidebar-quiz-badge">LIVE</span>
         </button>
 
         <button type="button" class="nav-item-btn" data-nav="peringkat" onclick="App.navigate('peringkat')">
@@ -102,7 +100,6 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/><path d="M17 6h3a2 2 0 0 1 0 4h-3"/><path d="M7 6H4a2 2 0 0 0 0 4h3"/></svg>
             <span>Peringkat & Streak</span>
           </span>
-          <span class="nav-item-badge tabular-nums">Top 50</span>
         </button>
 
         <div class="sidebar-section-label" id="sidebar-admin-section-label" style="margin-top: 10px; display: none;">Panel Pengelola</div>
@@ -112,7 +109,6 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
             <span>Admin CMS & Parser</span>
           </span>
-          <span class="nav-item-badge" style="background: var(--accent-amber-bg); color: var(--accent-amber); border-color: var(--accent-amber-border);">Khusus Admin</span>
         </button>
       </nav>
 
@@ -139,7 +135,6 @@
 
         <div class="header-context-title">
           <h2 id="header-page-title">Beranda &amp; Ringkasan Belajar</h2>
-          <span class="header-free-pill">100% Gratis • Tanpa Paywall</span>
         </div>
 
         <div class="header-actions">
@@ -187,7 +182,7 @@
       </button>
       <button type="button" class="mobile-nav-btn" data-mnav="kuis" onclick="App.navigate('kuis')">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-        <span>Kuis 24J</span>
+        <span>Kuis Harian</span>
       </button>
       <button type="button" class="mobile-nav-btn" data-mnav="peringkat" onclick="App.navigate('peringkat')">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/></svg>
@@ -205,10 +200,10 @@
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <!-- SCRIPTS: Konfigurasi OAuth, Google Identity Services, Supabase SDK, Data & App -->
-  <script src="./config.js?v=6.0"></script>
+  <script src="./config.js?v=7.0"></script>
   <script src="https://accounts.google.com/gsi/client"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./data.js?v=6.0"></script>
-  <script src="./app.js?v=6.0"></script>
+  <script src="./data.js?v=7.0"></script>
+  <script src="./app.js?v=7.0"></script>
 </body>
 </html>

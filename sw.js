@@ -1,4 +1,4 @@
-const CACHE_NAME = 'club-akl-tarcisius-v6.0';
+const CACHE_NAME = 'club-akl-tarcisius-v7.0';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
