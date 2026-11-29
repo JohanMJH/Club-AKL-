@@ -166,11 +166,28 @@ const App = (() => {
 
   let serverClockOffsetMs = 0;
 
+  function getSyncedNowMs() {
+    return Date.now() + serverClockOffsetMs;
+  }
+
   function getWibDateObj() {
-    const syncedNowMs = Date.now() + serverClockOffsetMs;
+    const syncedNowMs = getSyncedNowMs();
     const now = new Date(syncedNowMs);
     const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
     return new Date(utcMs + 7 * 3600000);
+  }
+
+  async function syncServerClock() {
+    if (!supabaseClient) return;
+    try {
+      const t0 = Date.now();
+      const { data, error } = await supabaseClient.rpc('get_server_time');
+      const t1 = Date.now();
+      if (!error && data && data.serverEpochMs) {
+        const rttHalf = Math.round((t1 - t0) / 2);
+        serverClockOffsetMs = Number(data.serverEpochMs) + rttHalf - t1;
+      }
+    } catch (e) {}
   }
 
   function startWibLiveClock() {
@@ -1129,64 +1146,174 @@ const App = (() => {
     showToast(`Mengunduh ${mod.pdf_filename} (${formatNum(mod.pdf_size_kb)} KB)...`);
   }
 
-  function claimModuleCompletion(modId) {
+  async function claimModuleCompletion(modId) {
+    if (!state.currentUser || !supabaseClient) {
+      openGoogleLoginModal('Silakan login terlebih dahulu untuk menyimpan progres modul.', 'student');
+      return;
+    }
     if (state.completedModuleIds.includes(modId)) {
       showToast('Modul ini sudah pernah Anda klaim (+20 XP bersifat idempoten 1x per modul).');
       return;
     }
-    state.completedModuleIds.push(modId);
-    if (state.currentUser) {
-      state.currentUser.total_xp += 20;
-      state.currentUser.weekly_xp = (state.currentUser.weekly_xp || 0) + 20;
-      syncCurrentUserToSupabase();
+
+    try {
+      const { data, error } = await supabaseClient.rpc('claim_module_xp', {
+        p_module_slug: modId
+      });
+      if (error || !data) {
+        showToast('Gagal menyimpan klaim selesai modul ke server.');
+        return;
+      }
+      if (!state.completedModuleIds.includes(modId)) {
+        state.completedModuleIds.push(modId);
+      }
+      state.currentUser.total_xp = Number(data.totalXp ?? state.currentUser.total_xp);
+      state.currentUser.weekly_xp = Number(data.weeklyXp ?? state.currentUser.weekly_xp);
+      saveState();
+      renderAll();
+      fetchLeaderboardFromSupabase();
+      showToast(
+        data.alreadyClaimed
+          ? 'Modul ini sudah tercatat selesai di server sebelumnya.'
+          : 'Modul Selesai! +20 XP diverifikasi & dicatat oleh server.'
+      );
+    } catch (e) {
+      showToast('Koneksi gagal saat menyimpan progres modul.');
     }
-    saveState();
-    renderAll();
-    showToast('Modul Selesai! +20 XP berhasil ditambahkan & disinkronkan ke server.');
   }
 
   // ==========================================================================
-  // 4. MESIN KUIS HARIAN (PRD BAB 3.3 & BAB 7.1)
+  // 4. MESIN KUIS HARIAN SERVER-SIDE (ANTI-CHEAT & WIB SERVER TIME — TASK 3 P1)
   // ==========================================================================
   function getActiveQuizQuestions() {
-    return window.CLUB_AKL_DATA.dailyQuizPackage.questions;
+    if (
+      state.quizSession.status === 'submitted' &&
+      Array.isArray(state.quizSession.reviewQuestions) &&
+      state.quizSession.reviewQuestions.length > 0
+    ) {
+      return state.quizSession.reviewQuestions;
+    }
+    return Array.isArray(state.quizSession.serverQuestions) ? state.quizSession.serverQuestions : [];
   }
 
-  function startDailyQuiz(isPreview = false) {
-    const pkg = window.CLUB_AKL_DATA.dailyQuizPackage;
-    const nowMs = Date.now();
-    state.quizSession = {
-      status: 'in_progress',
-      isPreviewMode: Boolean(isPreview),
-      startedAt: nowMs,
-      expiresAt: nowMs + pkg.duration_seconds * 1000, // Server-side timestamp simulation
-      submittedAt: null,
-      currentQuestionIdx: 0,
-      answers: {},
-      lastSavedAt: new Date().toLocaleTimeString('id-ID'),
-      offlineSimulated: false,
-      result: null
+  async function callQuizServerEndpoint(method, { autostart = false, body = null } = {}) {
+    if (!supabaseClient) return null;
+    const { data: sessionData } = await supabaseClient.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) return null;
+
+    const cfg = getAuthConfig();
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      apikey: cfg.supabaseAnonKey
     };
+    if (body) headers['Content-Type'] = 'application/json';
+
+    const relativeUrl =
+      method === 'GET' ? `/api/quiz/daily?autostart=${autostart ? 'true' : 'false'}` : '/api/quiz/submit';
+    const directEdgeUrl = `${cfg.supabaseUrl}/functions/v1/quiz-api${method === 'GET' ? `?autostart=${autostart ? 'true' : 'false'}` : ''}`;
+
+    // Gunakan endpoint /api/quiz/... di produksi Vercel; fallback otomatis ke Edge Function langsung saat uji lokal
+    const urls =
+      location.hostname && location.hostname.endsWith('.vercel.app')
+        ? [relativeUrl, directEdgeUrl]
+        : [directEdgeUrl];
+
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, {
+          method,
+          headers,
+          body: body ? JSON.stringify(body) : undefined
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          return await res.json();
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  async function fetchDailyQuizStateFromServer(autostart = false) {
+    if (!supabaseClient || !state.currentUser) return null;
+    state.quizSession.isLoading = true;
+    renderAll();
+
+    const payload = await callQuizServerEndpoint('GET', { autostart });
+    state.quizSession.isLoading = false;
+
+    if (!payload) {
+      renderAll();
+      return null;
+    }
+
+    if (payload.serverEpochMs) {
+      serverClockOffsetMs = Number(payload.serverEpochMs) - Date.now();
+    }
+
+    if (payload.package) {
+      window.CLUB_AKL_DATA.dailyQuizPackage = {
+        ...window.CLUB_AKL_DATA.dailyQuizPackage,
+        ...payload.package,
+        questions: []
+      };
+    }
+
+    const sameDay = state.quizSession.wibDate === payload.wibDate;
+    const mergedAnswers =
+      payload.status === 'in_progress' && sameDay
+        ? { ...(payload.savedAnswers || {}), ...(state.quizSession.answers || {}) }
+        : payload.savedAnswers || {};
+
+    state.quizSession = {
+      ...state.quizSession,
+      isLoading: false,
+      wibDate: payload.wibDate,
+      status: payload.status || 'idle',
+      startedAt: payload.startedAtMs || null,
+      expiresAt: payload.expiresAtMs || null,
+      currentQuestionIdx: sameDay ? Math.min(state.quizSession.currentQuestionIdx || 0, Math.max(0, (payload.questions?.length || 1) - 1)) : 0,
+      answers: mergedAnswers,
+      serverQuestions: Array.isArray(payload.questions) ? payload.questions : [],
+      reviewQuestions: Array.isArray(payload.reviewQuestions) ? payload.reviewQuestions : null,
+      result: payload.result || null
+    };
+
     saveState();
     resumeQuizTimerIfActive();
     renderAll();
+    return payload;
+  }
+
+  async function startDailyQuiz(isPreview = false) {
+    if (!state.currentUser) {
+      openGoogleLoginModal('Silakan login dengan akun Google sebelum memulai Kuis Harian.', 'student');
+      return;
+    }
+    state.quizSession.isPreviewMode = Boolean(isPreview);
+    const payload = await fetchDailyQuizStateFromServer(true);
+    if (!payload || !payload.questions || !payload.questions.length) {
+      showToast('Gagal memuat soal kuis harian dari server.');
+      return;
+    }
     showToast(
-      isPreview
-        ? 'Mode Preview Admin dimulai (Timer 15 menit aktif).'
-        : 'Kuis Harian dimulai! Waktu 15 menit berjalan berdasarkan timestamp server.'
+      payload.status === 'submitted'
+        ? 'Anda sudah menyelesaikan Kuis Harian hari ini (1x per hari WIB). Menampilkan pembahasan.'
+        : 'Kuis Harian dimulai! Timer 15 menit dikunci berdasarkan waktu server Asia/Jakarta (WIB).'
     );
   }
 
   function resumeQuizTimerIfActive() {
     if (quizTimerInterval) clearInterval(quizTimerInterval);
-    if (state.quizSession.status !== 'in_progress') return;
+    if (state.quizSession.status !== 'in_progress' || !state.quizSession.expiresAt) return;
 
     const tick = () => {
       if (state.quizSession.status !== 'in_progress') {
         clearInterval(quizTimerInterval);
         return;
       }
-      const remSec = Math.max(0, Math.floor((state.quizSession.expiresAt - Date.now()) / 1000));
+      const remSec = Math.max(0, Math.floor((state.quizSession.expiresAt - getSyncedNowMs()) / 1000));
       const timerDigitsEl = document.getElementById('quiz-live-timer-digits');
       const timerBannerEl = document.getElementById('quiz-timer-banner-box');
 
@@ -1199,7 +1326,6 @@ const App = (() => {
         timerBannerEl.classList.toggle('critical', remSec <= 60);
       }
 
-      // FR-QUIZ-04: Auto-Submit saat waktu mencapai 00:00
       if (remSec <= 0) {
         clearInterval(quizTimerInterval);
         submitDailyQuiz(true);
@@ -1212,9 +1338,16 @@ const App = (() => {
   function selectQuizOption(questionId, optionKey) {
     if (state.quizSession.status !== 'in_progress') return;
     state.quizSession.answers[questionId] = optionKey;
-    state.quizSession.lastSavedAt = new Date().toLocaleTimeString('id-ID');
+    const wib = getWibDateObj();
+    state.quizSession.lastSavedAt = `${String(wib.getHours()).padStart(2, '0')}:${String(wib.getMinutes()).padStart(2, '0')}:${String(wib.getSeconds()).padStart(2, '0')} WIB`;
     saveState();
     renderAll();
+
+    if (supabaseClient && !state.quizSession.offlineSimulated && navigator.onLine !== false) {
+      callQuizServerEndpoint('POST', {
+        body: { action: 'draft', answers: state.quizSession.answers }
+      }).catch(() => {});
+    }
   }
 
   function jumpToQuizQuestion(idx) {
@@ -1226,7 +1359,6 @@ const App = (() => {
     scrollQuizCardIntoViewOnMobile();
   }
 
-  // Pada layar HP/tablet (< 1024px), bawa kartu soal kembali ke area pandang setelah pindah nomor
   function scrollQuizCardIntoViewOnMobile() {
     if (window.innerWidth >= 1024) return;
     const card = document.querySelector('.quiz-question-card');
@@ -1244,114 +1376,121 @@ const App = (() => {
     state.quizSession.offlineSimulated = !state.quizSession.offlineSimulated;
     saveState();
     renderAll();
+    if (!state.quizSession.offlineSimulated && state.quizSession.status === 'in_progress') {
+      callQuizServerEndpoint('POST', {
+        body: { action: 'draft', answers: state.quizSession.answers }
+      }).catch(() => {});
+    }
     showToast(
       state.quizSession.offlineSimulated
-        ? 'Simulasi Koneksi Terputus: Jawaban tetap tersimpan aman di localStorage.'
+        ? 'Simulasi Koneksi Terputus: Jawaban tetap tersimpan aman di perangkat lokal.'
         : 'Koneksi Pulih: Jawaban lokal disinkronkan secara otomatis ke server.'
     );
   }
 
-  function submitDailyQuiz(isAutoSubmit = false) {
-    if (state.quizSession.status !== 'in_progress') return;
+  async function submitDailyQuiz(isAutoSubmit = false) {
+    if (state.quizSession.status !== 'in_progress' || state.quizSession.isSubmitting) return;
     if (quizTimerInterval) clearInterval(quizTimerInterval);
 
-    const pkg = window.CLUB_AKL_DATA.dailyQuizPackage;
-    const questions = getActiveQuizQuestions();
-    const nowMs = Date.now();
-    const durationUsedSec = Math.min(
-      pkg.duration_seconds,
-      Math.max(12, Math.round((nowMs - (state.quizSession.startedAt || nowMs - 180000)) / 1000))
-    );
+    state.quizSession.isSubmitting = true;
+    renderAll();
 
-    let correctCount = 0;
-    questions.forEach((q) => {
-      if (state.quizSession.answers[q.id] === q.correct_option) {
-        correctCount++;
-      }
+    const payload = await callQuizServerEndpoint('POST', {
+      body: { action: 'submit', answers: state.quizSession.answers }
     });
+    state.quizSession.isSubmitting = false;
 
-    const totalQuestions = questions.length;
-    const score = Math.round((correctCount / totalQuestions) * 100);
+    if (!payload || !payload.result) {
+      resumeQuizTimerIfActive();
+      renderAll();
+      showToast('Gagal mengirim jawaban ke server. Periksa koneksi internet Anda lalu coba lagi.');
+      return;
+    }
 
-    // Perhitungan XP sesuai Aturan Bisnis PRD BAB 3.4:
-    // • Menyelesaikan Kuis Harian: +100 XP (Base XP)
-    // • Setiap Jawaban Benar: +15 XP (maksimal +150 XP untuk 10 soal)
-    // • Bonus Nilai Sempurna (100% Benar): +50 XP
-    // • Bonus Kecepatan (selesai < 50% durasi dengan akurasi >= 80%): +25 XP
-    const baseXp = 100;
-    const correctXp = correctCount * 15;
-    const perfectBonusXp = score === 100 ? 50 : 0;
-    const isFastAndAccurate = durationUsedSec < pkg.duration_seconds * 0.5 && score >= 80;
-    const speedBonusXp = isFastAndAccurate ? 25 : 0;
-    const totalXpEarned = baseXp + correctXp + perfectBonusXp + speedBonusXp;
+    if (payload.serverEpochMs) {
+      serverClockOffsetMs = Number(payload.serverEpochMs) - Date.now();
+    }
 
     state.quizSession.status = 'submitted';
-    state.quizSession.submittedAt = nowMs;
+    state.quizSession.wibDate = payload.wibDate || state.quizSession.wibDate;
     state.quizSession.currentQuestionIdx = 0;
+    state.quizSession.answers = payload.savedAnswers || state.quizSession.answers;
     state.quizSession.result = {
-      score,
-      correctCount,
-      totalQuestions,
-      durationUsedSec,
+      score: Number(payload.result.score || 0),
+      correctCount: Number(payload.result.correctCount ?? payload.result.xpBreakdown?.correctCount ?? 0),
+      totalQuestions: Number(payload.result.totalQuestions ?? payload.result.xpBreakdown?.totalQuestions ?? 10),
+      durationUsedSec: Number(payload.result.durationUsedSec || 0),
       xpBreakdown: {
-        baseXp,
-        correctXp,
-        perfectBonusXp,
-        speedBonusXp
+        baseXp: Number(payload.result.xpBreakdown?.baseXp || 0),
+        correctXp: Number(payload.result.xpBreakdown?.correctXp || 0),
+        perfectBonusXp: Number(payload.result.xpBreakdown?.perfectBonusXp || 0),
+        speedBonusXp: Number(payload.result.xpBreakdown?.speedBonusXp || 0)
       },
-      totalXpEarned
+      totalXpEarned: Number(payload.result.totalXpEarned || 0)
     };
+    state.quizSession.reviewQuestions = Array.isArray(payload.reviewQuestions) ? payload.reviewQuestions : [];
 
-    // Update User Streak, Streak Freeze (tiap kelipatan 7 hari), & XP jika bukan mode preview ulang
-    if (state.currentUser && !state.quizSession.isPreviewMode) {
-      state.currentUser.total_xp += totalXpEarned;
-      state.currentUser.weekly_xp = (state.currentUser.weekly_xp || 0) + totalXpEarned;
-      state.currentUser.current_streak += 1;
-      if (state.currentUser.current_streak > (state.currentUser.longest_streak || 0)) {
-        state.currentUser.longest_streak = state.currentUser.current_streak;
-      }
-      if (state.currentUser.current_streak % 7 === 0) {
-        state.currentUser.streak_freezes = (state.currentUser.streak_freezes || 0) + 1;
-        showToast('Selamat! Streak mencapai kelipatan 7 hari — Anda mendapat +1 Streak Freeze otomatis.');
-      }
-      state.currentUser.last_quiz_date = '2026-11-14';
-      state.currentUser.avg_duration_sec = durationUsedSec;
-      syncCurrentUserToSupabase();
+    if (state.currentUser && payload.userStats) {
+      state.currentUser.total_xp = Number(payload.userStats.total_xp ?? state.currentUser.total_xp);
+      state.currentUser.weekly_xp = Number(payload.userStats.weekly_xp ?? state.currentUser.weekly_xp);
+      state.currentUser.current_streak = Number(payload.userStats.current_streak ?? state.currentUser.current_streak);
+      state.currentUser.longest_streak = Number(payload.userStats.longest_streak ?? state.currentUser.longest_streak);
+      state.currentUser.streak_freezes = Number(payload.userStats.streak_freezes ?? state.currentUser.streak_freezes);
+      state.currentUser.last_quiz_date = payload.userStats.last_quiz_date || state.currentUser.last_quiz_date;
     }
 
     saveState();
+    fetchLeaderboardFromSupabase();
     renderAll();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    showToast(
-      isAutoSubmit
-        ? `Waktu habis (Auto-Submit)! Skor Anda: ${score}/100 (+${totalXpEarned} XP).`
-        : `Jawaban terkumpul! Skor Akhir: ${score}/100 (+${totalXpEarned} XP). Pembahasan Jurnal kini terbuka.`
-    );
+
+    if (payload.alreadySubmitted) {
+      showToast('Kuis Harian hari ini sudah tercatat di server (idempoten 1x klaim XP per hari WIB).');
+    } else {
+      showToast(
+        isAutoSubmit
+          ? `Waktu habis (Auto-Submit Server)! Skor Anda: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP).`
+          : `Jawaban dinilai di server! Skor Akhir: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP).`
+      );
+    }
   }
 
   function renderDailyQuizView() {
     const pkg = window.CLUB_AKL_DATA.dailyQuizPackage;
     const questions = getActiveQuizQuestions();
 
+    if (state.quizSession.isLoading) {
+      return `
+        <div class="card" style="max-width: 840px; margin: 0 auto; padding: 28px;">
+          <div class="skeleton-line" style="width: 38%; height: 22px; margin-bottom: 14px;"></div>
+          <div class="skeleton-line" style="width: 75%; height: 30px; margin-bottom: 12px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 18px; margin-bottom: 8px;"></div>
+          <div class="skeleton-line" style="width: 88%; height: 18px; margin-bottom: 24px;"></div>
+          <div class="skeleton-line" style="width: 220px; height: 48px;"></div>
+        </div>
+      `;
+    }
+
     // 1. Layar Pre-Start Kuis Harian
     if (state.quizSession.status === 'idle') {
-      const isMentor = state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'super_admin');
+      const isMentor = state.currentUser && state.currentUser.role === 'admin';
+      const qCountLabel = questions.length > 0 ? questions.length : 10;
       return `
         <div class="card" style="max-width: 840px; margin: 0 auto; border: 2px solid var(--text-primary); padding: 30px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;">
             <span class="badge badge-emerald">KUIS HARIAN AKUNTANSI</span>
-            <span class="badge badge-monochrome tabular-nums">ID Paket: ${pkg.package_code}</span>
+            <span class="badge badge-monochrome tabular-nums">ID Paket: ${escapeHtml(pkg.package_code)}</span>
           </div>
 
           <h1 style="font-size: 1.6rem; margin-bottom: 10px;">${escapeHtml(pkg.title)}</h1>
           <p style="font-size: 0.94rem; color: var(--text-secondary); margin-bottom: 22px;">
-            Seluruh siswa Akuntansi SMK PL Tarcisius mengerjakan paket soal yang sama hari ini untuk menjamin keadilan kompetisi <strong>Leaderboard</strong>. Kunci jawaban dan pembahasan Jurnal Debit/Kredit baru dibuka oleh server setelah Anda menekan <strong>Kumpulkan Jawaban</strong>.
+            Seluruh siswa Akuntansi SMK PL Tarcisius mengerjakan paket soal yang sama hari ini untuk menjamin keadilan kompetisi <strong>Leaderboard</strong>. Kunci jawaban dan pembahasan Jurnal Debit/Kredit diproteksi di server dan hanya dikembalikan oleh endpoint <code>POST /api/quiz/submit</code> setelah pengumpulan resmi.
           </p>
 
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 22px;">
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.75rem; color: var(--text-secondary);">Jumlah &amp; Format Soal</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">${questions.length} Pilihan Ganda (A–E)</div>
+              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">${qCountLabel} Pilihan Ganda (A–E)</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.75rem; color: var(--text-secondary);">Strict Server Timer</div>
@@ -1394,11 +1533,15 @@ const App = (() => {
 
     // 2. Layar Pengerjaan Kuis Aktif (FR-QUIZ-01, 03, 04)
     if (state.quizSession.status === 'in_progress') {
-      const qIdx = state.quizSession.currentQuestionIdx;
+      if (!questions.length) {
+        fetchDailyQuizStateFromServer(false);
+        return `<div class="card" style="padding: 28px;"><div class="skeleton-line" style="width: 60%; height: 24px;"></div></div>`;
+      }
+      const qIdx = Math.min(state.quizSession.currentQuestionIdx || 0, questions.length - 1);
       const q = questions[qIdx];
       const selectedOpt = state.quizSession.answers[q.id];
       const answeredCount = Object.keys(state.quizSession.answers).length;
-      const remSec = Math.max(0, Math.floor((state.quizSession.expiresAt - Date.now()) / 1000));
+      const remSec = Math.max(0, Math.floor(((state.quizSession.expiresAt || getSyncedNowMs()) - getSyncedNowMs()) / 1000));
       const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
       const ss = String(remSec % 60).padStart(2, '0');
 
@@ -1549,8 +1692,12 @@ const App = (() => {
     }
 
     // 3. Layar Hasil Skor, Breakdown XP & Pembahasan Jurnal Langkah demi Langkah (FR-QUIZ-05)
+    if (!questions.length || !state.quizSession.result) {
+      fetchDailyQuizStateFromServer(false);
+      return `<div class="card" style="padding: 28px;"><div class="skeleton-line" style="width: 60%; height: 24px;"></div></div>`;
+    }
     const res = state.quizSession.result;
-    const qIdx = state.quizSession.currentQuestionIdx;
+    const qIdx = Math.min(state.quizSession.currentQuestionIdx || 0, questions.length - 1);
     const q = questions[qIdx];
     const userChoice = state.quizSession.answers[q.id] || null;
     const isCorrect = userChoice === q.correct_option;
@@ -1758,35 +1905,16 @@ const App = (() => {
           </button>
 
           <div class="quiz-panel-extra" style="border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 6px;">
-            <div style="font-size: 0.74rem; color: var(--text-secondary); margin-bottom: 8px;">
-              Sesuai <strong>FR-QUIZ-04</strong>, siswa hanya memiliki 1 attempt resmi per hari. Untuk keperluan demo/pengujian, Anda dapat me-reset sesi kuis:
+            <div style="font-size: 0.74rem; color: var(--text-secondary);">
+              Percobaan kuis harian dikunci <strong>1x per hari kalender WIB (Asia/Jakarta)</strong> di database server. Paket soal berikutnya terbuka otomatis pukul <strong>00:00 WIB</strong>.
             </div>
-            <button type="button" class="btn btn-subtle btn-sm" style="width: 100%;" onclick="App.resetDailyQuizDemo()">
-              Simulasi Ulang Kuis Harian (Mode Demo)
-            </button>
           </div>
         </div>
       </div>
     `;
   }
 
-  function resetDailyQuizDemo() {
-    state.quizSession = {
-      status: 'idle',
-      isPreviewMode: true,
-      startedAt: null,
-      expiresAt: null,
-      submittedAt: null,
-      currentQuestionIdx: 0,
-      answers: {},
-      lastSavedAt: null,
-      offlineSimulated: false,
-      result: null
-    };
-    saveState();
-    renderAll();
-    showToast('Sesi Kuis Harian di-reset ke Mode Preview/Demo agar dapat diuji kembali.');
-  }
+  function resetDailyQuizDemo() {}
 
   // ==========================================================================
   // 5. LEADERBOARD & DAILY STREAK VIEW (PRD BAB 3.4)
@@ -3026,10 +3154,13 @@ const App = (() => {
     if (cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase) {
       try {
         supabaseClient = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+        syncServerClock();
+        setInterval(syncServerClock, 5 * 60 * 1000);
         supabaseClient.auth.getSession().then(async ({ data }) => {
           if (data && data.session && data.session.user) {
             await loadAuthoritativeUserProfile(data.session.user);
             fetchLeaderboardFromSupabase();
+            fetchDailyQuizStateFromServer(false);
           } else if (state.currentUser) {
             // Tidak ada JWT aktif di Supabase -> bersihkan state lokal agar tidak bocor
             state.currentUser = null;
@@ -3132,16 +3263,16 @@ const App = (() => {
       is_onboarded: Boolean(dbUser.is_onboarded)
     };
 
-    // Ambil daftar modul yang telah diselesaikan dari database
-    try {
-      const { data: compRows } = await supabaseClient
-        .from('module_completions')
-        .select('module_id')
-        .eq('user_id', dbUser.id);
-      if (Array.isArray(compRows)) {
-        state.completedModuleIds = compRows.map((r) => String(r.module_id));
-      }
-    } catch (e) {}
+      // Ambil daftar modul yang telah diselesaikan dari database (tabel user_module_progress)
+      try {
+        const { data: compRows } = await supabaseClient
+          .from('user_module_progress')
+          .select('module_slug')
+          .eq('user_id', dbUser.id);
+        if (Array.isArray(compRows)) {
+          state.completedModuleIds = compRows.map((r) => String(r.module_slug));
+        }
+      } catch (e) {}
 
     if (loginIntent === 'admin' && state.currentUser.role === 'admin') {
       state.currentView = 'admin';
@@ -3210,6 +3341,7 @@ const App = (() => {
 
       await loadAuthoritativeUserProfile(otpData.session.user, loginIntent);
       fetchLeaderboardFromSupabase();
+      fetchDailyQuizStateFromServer(false);
     } catch (err) {
       showToast('Gagal menghubungi server autentikasi Club AKL.');
     }
