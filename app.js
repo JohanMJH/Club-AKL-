@@ -58,16 +58,152 @@ const App = (() => {
   let wibClockInterval = null;
   let deferredPwaPrompt = null;
   let supabaseClient = null;
+  const SWR_STORAGE_KEY = 'club_akl_swr_v1';
+  const OFFLINE_MODULES_KEY = 'club_akl_offline_modules_v1';
+  const swrMemoryCache = new Map();
+  let isAuthChecking = false;
+  let isModulesLoading = false;
+  let isLeaderboardLoading = false;
+
+  // ==========================================================================
+  // LIGHTWEIGHT STALE-WHILE-REVALIDATE (SWR) CLIENT CACHE & OFFLINE STORAGE
+  // ==========================================================================
+  function readSwrEntry(key) {
+    if (swrMemoryCache.has(key)) return swrMemoryCache.get(key);
+    try {
+      const all = JSON.parse(localStorage.getItem(SWR_STORAGE_KEY) || '{}');
+      if (all[key]) {
+        swrMemoryCache.set(key, all[key]);
+        return all[key];
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function writeSwrEntry(key, value) {
+    const entry = { ts: Date.now(), data: value };
+    swrMemoryCache.set(key, entry);
+    try {
+      const all = JSON.parse(localStorage.getItem(SWR_STORAGE_KEY) || '{}');
+      all[key] = entry;
+      localStorage.setItem(SWR_STORAGE_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+
+  async function fetchWithSwr(key, fetcherFn, { staleTimeMs = 60000, force = false, onData } = {}) {
+    const cached = readSwrEntry(key);
+    if (cached && onData) {
+      onData(cached.data, true);
+    }
+    if (!force && cached && Date.now() - cached.ts < staleTimeMs) {
+      return cached.data;
+    }
+    try {
+      const fresh = await fetcherFn();
+      if (fresh !== null && fresh !== undefined) {
+        writeSwrEntry(key, fresh);
+        if (onData) onData(fresh, false);
+      }
+      return fresh;
+    } catch (e) {
+      return cached ? cached.data : null;
+    }
+  }
+
+  function persistOpenedModuleOffline(mod) {
+    if (!mod || !mod.id) return;
+    try {
+      const map = JSON.parse(localStorage.getItem(OFFLINE_MODULES_KEY) || '{}');
+      map[mod.id] = mod;
+      localStorage.setItem(OFFLINE_MODULES_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function restoreOfflineCachedModules() {
+    try {
+      const map = JSON.parse(localStorage.getItem(OFFLINE_MODULES_KEY) || '{}');
+      const existingIds = new Set(window.CLUB_AKL_DATA.learningModules.map((m) => m.id));
+      Object.values(map).forEach((cachedMod) => {
+        if (cachedMod && cachedMod.id && !existingIds.has(cachedMod.id)) {
+          window.CLUB_AKL_DATA.learningModules.push(cachedMod);
+        }
+      });
+    } catch (e) {}
+  }
+
+  function updateOnlineStatusBanner() {
+    const banner = document.getElementById('offline-network-banner');
+    if (!banner) return;
+    const isOffline = navigator.onLine === false;
+    banner.style.display = isOffline ? 'block' : 'none';
+  }
+
+  function renderDashboardSkeleton() {
+    return `
+      <div class="dashboard-top-grid" aria-busy="true" aria-label="Memuat ringkasan progres belajar">
+        <div class="card skeleton-card">
+          <div class="skeleton-line" style="width: 40%; height: 20px; margin-bottom: 14px;"></div>
+          <div class="skeleton-line" style="width: 82%; height: 28px; margin-bottom: 12px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 16px; margin-bottom: 8px;"></div>
+          <div class="skeleton-line" style="width: 70%; height: 16px; margin-bottom: 20px;"></div>
+          <div class="skeleton-line" style="width: 210px; height: 46px; border-radius: 10px;"></div>
+        </div>
+        <div class="card skeleton-card">
+          <div class="skeleton-line" style="width: 45%; height: 18px; margin-bottom: 10px;"></div>
+          <div class="skeleton-line" style="width: 65%; height: 34px; margin-bottom: 16px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 48px; margin-bottom: 14px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 52px;"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMateriSkeleton() {
+    return `
+      <div class="modules-grid" aria-busy="true" aria-label="Memuat daftar modul materi">
+        ${[1, 2, 3]
+          .map(
+            () => `
+          <div class="card skeleton-card">
+            <div class="skeleton-line" style="width: 48%; height: 18px; margin-bottom: 12px;"></div>
+            <div class="skeleton-line" style="width: 86%; height: 24px; margin-bottom: 10px;"></div>
+            <div class="skeleton-line" style="width: 100%; height: 14px; margin-bottom: 6px;"></div>
+            <div class="skeleton-line" style="width: 75%; height: 14px; margin-bottom: 18px;"></div>
+            <div class="skeleton-line" style="width: 100%; height: 38px;"></div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
+  function renderLeaderboardSkeleton() {
+    return `
+      <div class="card skeleton-card" aria-busy="true" aria-label="Memuat papan peringkat siswa">
+        <div class="skeleton-line" style="width: 42%; height: 20px; margin-bottom: 12px;"></div>
+        <div class="skeleton-line" style="width: 74%; height: 28px; margin-bottom: 18px;"></div>
+        <div class="skeleton-line" style="width: 100%; height: 48px; margin-bottom: 10px;"></div>
+        <div class="skeleton-line" style="width: 100%; height: 48px; margin-bottom: 10px;"></div>
+        <div class="skeleton-line" style="width: 100%; height: 48px;"></div>
+      </div>
+    `;
+  }
 
   // ==========================================================================
   // INITIALIZATION & STATE PERSISTENCE
   // ==========================================================================
   function init() {
     loadState();
+    restoreOfflineCachedModules();
     applyTheme(state.theme);
     initQuizScheduleCalendar();
     syncRouteFromLocation();
+    updateOnlineStatusBanner();
     initRealGoogleAndSupabaseAuth();
+
+    window.addEventListener('online', updateOnlineStatusBanner);
+    window.addEventListener('offline', updateOnlineStatusBanner);
 
     window.addEventListener('popstate', () => {
       syncRouteFromLocation();
@@ -84,10 +220,10 @@ const App = (() => {
       deferredPwaPrompt = e;
     });
 
-    // Register Service Worker for PWA (Network-First + Bypass HTTP Cache)
+    // Register Service Worker for PWA (App Shell + Stale-While-Revalidate Offline)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=8.1', { updateViaCache: 'none' })
+        .register('./sw.js?v=9.0', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -574,6 +710,9 @@ const App = (() => {
   // 2. STUDENT DASHBOARD VIEW (BERANDA — GAMIFICATION + QUICK ACCESS)
   // ==========================================================================
   function renderStudentDashboardView() {
+    if (isAuthChecking && !state.currentUser) {
+      return renderDashboardSkeleton();
+    }
     const user = state.currentUser;
     const totalModules = window.CLUB_AKL_DATA.learningModules.length;
     const completedCount = state.completedModuleIds.length;
@@ -941,9 +1080,13 @@ const App = (() => {
 
   function renderMateriView() {
     const modules = window.CLUB_AKL_DATA.learningModules.filter((m) => m.track === state.selectedTrack);
+    if (isModulesLoading && modules.length === 0) {
+      return renderMateriSkeleton();
+    }
     const activeModule =
       window.CLUB_AKL_DATA.learningModules.find((m) => m.id === state.activeStudyModuleId) || modules[0];
     if (!activeModule) return '<div class="card">Belum ada modul tersedia pada jalur ini.</div>';
+    persistOpenedModuleOffline(activeModule);
 
     const isActiveCompleted = state.completedModuleIds.includes(activeModule.id);
     const chapters = Array.isArray(activeModule.video_chapters) && activeModule.video_chapters.length
@@ -2383,6 +2526,9 @@ const App = (() => {
 
   function renderLeaderboardView() {
     const rows = getSortedLeaderboard(state.leaderboardPeriod, state.leaderboardClassFilter);
+    if (isLeaderboardLoading && rows.length === 0) {
+      return renderLeaderboardSkeleton();
+    }
     const top3 = rows.slice(0, 3);
     const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean); // #2, #1, #3
 
@@ -3592,82 +3738,118 @@ const App = (() => {
       } catch (e) {}
     }
 
-    // 2. Inisialisasi Google Identity Services (GIS)
-    if (cfg.googleClientId && window.google && window.google.accounts && window.google.accounts.id) {
-      try {
-        window.google.accounts.id.initialize({
-          client_id: cfg.googleClientId,
-          callback: handleGoogleJwtCredentialResponse
-        });
-      } catch (e) {}
-    }
+    // 2. Inisialisasi Google Identity Services (GIS — kompatibel dengan async/defer)
+    const initGis = () => {
+      if (cfg.googleClientId && window.google && window.google.accounts && window.google.accounts.id) {
+        try {
+          window.google.accounts.id.initialize({
+            client_id: cfg.googleClientId,
+            callback: handleGoogleJwtCredentialResponse
+          });
+        } catch (e) {}
+      }
+    };
+    initGis();
+    window.addEventListener('load', initGis, { once: true });
   }
 
-  async function fetchModulesFromSupabase() {
+  async function fetchModulesFromSupabase(force = false) {
     if (!supabaseClient) return;
-    try {
-      const { data, error } = await supabaseClient
-        .from('learning_modules')
-        .select('*')
-        .eq('is_published', true)
-        .order('chapter_order', { ascending: true });
-
-      if (!error && Array.isArray(data) && data.length > 0) {
-        const existingIds = new Set(window.CLUB_AKL_DATA.learningModules.map((m) => m.id));
-        data.forEach((row) => {
-          const mapped = {
-            id: row.id,
-            topic_id: row.topic_id || row.id,
-            track: row.track,
-            track_label: row.track_label || 'Modul Akuntansi',
-            chapter_order: row.chapter_order || 1,
-            title: row.title,
-            description: row.description,
-            duration_minutes: row.duration_minutes || 35,
-            pdf_filename: row.pdf_filename || row.pdf_url || 'Modul_AKL.pdf',
-            pdf_url: row.pdf_url || row.pdf_filename || '',
-            pdf_size_kb: row.pdf_size_kb || 1400,
-            youtube_video_id: extractSafeYouTubeId(row.youtube_url || row.youtube_video_id) || row.youtube_video_id,
-            youtube_url: row.youtube_url || '',
-            content_markdown: row.content_markdown || '',
-            video_title: row.title,
-            xp_reward: row.xp_reward || 20,
-            video_chapters: Array.isArray(row.video_chapters) ? row.video_chapters : [],
-            pdf_content: row.pdf_content || null
-          };
-          if (existingIds.has(row.id)) {
-            const idx = window.CLUB_AKL_DATA.learningModules.findIndex((m) => m.id === row.id);
-            if (idx >= 0) {
-              window.CLUB_AKL_DATA.learningModules[idx] = {
-                ...window.CLUB_AKL_DATA.learningModules[idx],
-                ...mapped,
-                pdf_content: mapped.pdf_content && Object.keys(mapped.pdf_content).length
-                  ? mapped.pdf_content
-                  : window.CLUB_AKL_DATA.learningModules[idx].pdf_content
-              };
-            }
-          } else {
-            window.CLUB_AKL_DATA.learningModules.push(mapped);
+    const applyModulesRows = (data) => {
+      if (!Array.isArray(data) || data.length === 0) return;
+      const existingIds = new Set(window.CLUB_AKL_DATA.learningModules.map((m) => m.id));
+      data.forEach((row) => {
+        const mapped = {
+          id: row.id,
+          topic_id: row.topic_id || row.id,
+          track: row.track,
+          track_label: row.track_label || 'Modul Akuntansi',
+          chapter_order: row.chapter_order || 1,
+          title: row.title,
+          description: row.description,
+          duration_minutes: row.duration_minutes || 35,
+          pdf_filename: row.pdf_filename || row.pdf_url || 'Modul_AKL.pdf',
+          pdf_url: row.pdf_url || row.pdf_filename || '',
+          pdf_size_kb: row.pdf_size_kb || 1400,
+          youtube_video_id: extractSafeYouTubeId(row.youtube_url || row.youtube_video_id) || row.youtube_video_id,
+          youtube_url: row.youtube_url || '',
+          content_markdown: row.content_markdown || '',
+          video_title: row.title,
+          xp_reward: row.xp_reward || 20,
+          video_chapters: Array.isArray(row.video_chapters) ? row.video_chapters : [],
+          pdf_content: row.pdf_content || null
+        };
+        if (existingIds.has(row.id)) {
+          const idx = window.CLUB_AKL_DATA.learningModules.findIndex((m) => m.id === row.id);
+          if (idx >= 0) {
+            window.CLUB_AKL_DATA.learningModules[idx] = {
+              ...window.CLUB_AKL_DATA.learningModules[idx],
+              ...mapped,
+              pdf_content: mapped.pdf_content && Object.keys(mapped.pdf_content).length
+                ? mapped.pdf_content
+                : window.CLUB_AKL_DATA.learningModules[idx].pdf_content
+            };
           }
-        });
-        renderAll();
+        } else {
+          window.CLUB_AKL_DATA.learningModules.push(mapped);
+        }
+      });
+      renderAll();
+    };
+
+    isModulesLoading = true;
+    await fetchWithSwr(
+      'learning_modules_published',
+      async () => {
+        const { data, error } = await supabaseClient
+          .from('learning_modules')
+          .select('*')
+          .eq('is_published', true)
+          .order('chapter_order', { ascending: true });
+        return !error && Array.isArray(data) ? data : null;
+      },
+      {
+        staleTimeMs: 60000,
+        force,
+        onData: (rows) => applyModulesRows(rows)
       }
-    } catch (e) {}
+    );
+    isModulesLoading = false;
   }
 
-  async function fetchLeaderboardFromSupabase() {
+  async function fetchLeaderboardFromSupabase(force = false) {
     if (!supabaseClient || !state.currentUser) return;
-    try {
-      const { data, error } = await supabaseClient.rpc('get_leaderboard', {
-        p_period: state.leaderboardPeriod || 'weekly',
-        p_class_filter: state.leaderboardClassFilter || 'ALL'
-      });
+    const period = state.leaderboardPeriod || 'weekly';
+    const cls = state.leaderboardClassFilter || 'ALL';
+    const swrKey = `leaderboard_${period}_${cls}`;
 
-      if (!error && Array.isArray(data)) {
-        window.CLUB_AKL_DATA.leaderboardUsers = data;
-        renderAll();
+    if (!readSwrEntry(swrKey) && window.CLUB_AKL_DATA.leaderboardUsers.length === 0) {
+      isLeaderboardLoading = true;
+      renderAll();
+    }
+
+    await fetchWithSwr(
+      swrKey,
+      async () => {
+        const { data, error } = await supabaseClient.rpc('get_leaderboard', {
+          p_period: period,
+          p_class_filter: cls
+        });
+        return !error && Array.isArray(data) ? data : null;
+      },
+      {
+        staleTimeMs: 45000,
+        force,
+        onData: (rows) => {
+          if (Array.isArray(rows)) {
+            window.CLUB_AKL_DATA.leaderboardUsers = rows;
+            isLeaderboardLoading = false;
+            renderAll();
+          }
+        }
       }
-    } catch (e) {}
+    );
+    isLeaderboardLoading = false;
   }
 
   async function syncCurrentUserToSupabase() {

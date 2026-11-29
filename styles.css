@@ -742,6 +742,46 @@ body.is-guest .page-container {
 }
 
 /* ============================================================================
+   MONOCHROME SKELETON LOADERS & OFFLINE RESILIENCE BANNER (TASK 5 P2)
+   ============================================================================ */
+.offline-network-banner {
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber);
+  border-bottom: 1px solid var(--accent-amber-border);
+  padding: 8px 16px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.skeleton-card {
+  pointer-events: none;
+}
+
+.skeleton-line {
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 25%,
+    var(--border-color) 50%,
+    var(--bg-subtle) 75%
+  );
+  background-size: 200% 100%;
+  border-radius: 8px;
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line {
+    animation: none;
+  }
+}
+
+/* ============================================================================
    CARDS & SURFACES
    ============================================================================ */
 .card {
