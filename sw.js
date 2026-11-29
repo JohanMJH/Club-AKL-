@@ -1,14 +1,14 @@
-const CACHE_NAME = 'club-akl-shell-v9.0';
-const DATA_CACHE_NAME = 'club-akl-materials-v9.0';
+const CACHE_NAME = 'club-akl-shell-v9.1';
+const DATA_CACHE_NAME = 'club-akl-materials-v9.1';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=9.0',
-  './config.js?v=9.0',
-  './data.js?v=9.0',
-  './app.js?v=9.0',
-  './manifest.webmanifest?v=9.0',
+  './styles.css?v=9.1',
+  './config.js?v=9.1',
+  './data.js?v=9.1',
+  './app.js?v=9.1',
+  './manifest.webmanifest?v=9.1',
   './assets/logo-akl.png',
   './assets/logo-akl.svg'
 ];

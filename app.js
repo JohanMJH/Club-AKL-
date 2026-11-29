@@ -124,7 +124,12 @@ const App = (() => {
       const map = JSON.parse(localStorage.getItem(OFFLINE_MODULES_KEY) || '{}');
       const existingIds = new Set(window.CLUB_AKL_DATA.learningModules.map((m) => m.id));
       Object.values(map).forEach((cachedMod) => {
-        if (cachedMod && cachedMod.id && !existingIds.has(cachedMod.id)) {
+        if (
+          cachedMod &&
+          cachedMod.id &&
+          !/^mod-(x|xi|xii|lks)-\d+$/i.test(String(cachedMod.id)) &&
+          !existingIds.has(cachedMod.id)
+        ) {
           window.CLUB_AKL_DATA.learningModules.push(cachedMod);
         }
       });
@@ -223,7 +228,7 @@ const App = (() => {
     // Register Service Worker for PWA (App Shell + Stale-While-Revalidate Offline)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=9.0', { updateViaCache: 'none' })
+        .register('./sw.js?v=9.1', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -709,14 +714,37 @@ const App = (() => {
   // ==========================================================================
   // 2. STUDENT DASHBOARD VIEW (BERANDA — GAMIFICATION + QUICK ACCESS)
   // ==========================================================================
+  function getOrderedChapters() {
+    return [...(window.CLUB_AKL_DATA.learningModules || [])].sort(
+      (a, b) => (Number(a.chapter_order) || 1) - (Number(b.chapter_order) || 1)
+    );
+  }
+
+  function formatChapterTitle(mod) {
+    const num = Number(mod?.chapter_order) || 1;
+    const raw = String(mod?.title || '').trim();
+    if (/^bab\s*\d+/i.test(raw)) return raw;
+    return `Bab ${num}: ${raw}`;
+  }
+
+  function openChapterFromProgress(modId) {
+    if (modId) {
+      state.activeStudyModuleId = modId;
+      state.studyModeTab = 'baca';
+      state.activeVideoChapterIdx = 0;
+    }
+    navigate('materi');
+  }
+
   function renderStudentDashboardView() {
     if (isAuthChecking && !state.currentUser) {
       return renderDashboardSkeleton();
     }
     const user = state.currentUser;
-    const totalModules = window.CLUB_AKL_DATA.learningModules.length;
-    const completedCount = state.completedModuleIds.length;
-    const progressPct = Math.round((completedCount / totalModules) * 100);
+    const allChapters = getOrderedChapters();
+    const totalModules = allChapters.length;
+    const completedCount = allChapters.filter((m) => state.completedModuleIds.includes(m.id)).length;
+    const progressPct = totalModules > 0 ? Math.round((completedCount / totalModules) * 100) : 0;
     const quizPkg = window.CLUB_AKL_DATA.dailyQuizPackage;
     const quizDoneToday = state.quizSession.status === 'submitted';
 
@@ -872,63 +900,77 @@ const App = (() => {
         </div>
       </div>
 
-      <!-- Curriculum Track Progress & Recommended Modules (BAB 3.2) -->
+      <!-- Progres Belajar per Masing-Masing Bab Terdaftar -->
       <div class="card" style="margin-bottom: 24px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-monochrome">KURIKULUM AKUNTANSI</span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Progres Modul PDF &amp; Video Pembahasan Anda</h2>
+            <span class="badge badge-monochrome">PROGRES BELAJAR PER BAB</span>
+            <h2 style="font-size: 1.25rem; margin-top: 4px;">Progres Materi Inti Berdasarkan Bab Terdaftar</h2>
           </div>
-          <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
             <span class="tabular-nums" style="font-size: 0.86rem; font-weight: 700;">
-              ${completedCount} dari ${totalModules} Modul Selesai (${progressPct}%)
+              ${completedCount} dari ${totalModules} Bab Selesai (${progressPct}%)
             </span>
             <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">
-              Buka Katalog Lengkap →
+              Buka Materi PDF &amp; Video →
             </button>
           </div>
         </div>
 
-        <!-- Progress Bar -->
+        <!-- Overall Progress Bar -->
         <div style="width: 100%; height: 10px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; margin-bottom: 20px; border: 1px solid var(--border-color);">
           <div style="width: ${progressPct}%; height: 100%; background: var(--accent-emerald); transition: width 0.3s ease;"></div>
         </div>
 
-        <!-- 4 Track Shortcut Cards -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;">
-          ${renderTrackSummaryCard('kelas_x', 'Kelas X AKL', 'Dasar Akuntansi, PDA, Jurnal Umum, Buku Besar & AJP Jasa', 'X')}
-          ${renderTrackSummaryCard('kelas_xi', 'Kelas XI AKL', 'Perusahaan Dagang, Jurnal Khusus, Rekonsiliasi Bank & Pajak', 'XI')}
-          ${renderTrackSummaryCard('kelas_xii', 'Kelas XII AKL', 'Akuntansi Manufaktur (HPP), Pemerintah Daerah & Aset Tetap', 'XII')}
-          ${renderTrackSummaryCard('lomba', 'Tim Lomba (LKS & Olimpiade)', 'Soal HOTS Arus Kas, Rekonsiliasi Fiskal & Analisis Rasio Keuangan', 'LKS')}
-        </div>
+        ${
+          allChapters.length === 0
+            ? `
+          <div style="background: var(--bg-subtle); border: 1px dashed var(--border-strong); border-radius: 12px; padding: 20px; text-align: center;">
+            <div style="font-weight: 700; font-size: 0.94rem; margin-bottom: 4px;">Belum Ada Bab Materi yang Terdaftar</div>
+            <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: ${user.role === 'admin' ? '12px' : '0'};">
+              Setiap bab materi yang ditambahkan (Bab 1, Bab 2, dst.) akan otomatis menampilkan progres belajarnya di sini.
+            </p>
+            ${
+              user.role === 'admin'
+                ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.openAddModuleModal()">+ Tambah Bab 1 Sekarang</button>`
+                : ''
+            }
+          </div>
+        `
+            : `
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;">
+            ${allChapters.map((mod) => renderChapterProgressCard(mod)).join('')}
+          </div>
+        `
+        }
       </div>
     `;
   }
 
-  function renderTrackSummaryCard(trackKey, title, desc, icon) {
-    const mods = window.CLUB_AKL_DATA.learningModules.filter((m) => m.track === trackKey);
-    const done = mods.filter((m) => state.completedModuleIds.includes(m.id)).length;
+  function renderChapterProgressCard(mod) {
+    const isDone = state.completedModuleIds.includes(mod.id);
+    const pct = isDone ? 100 : 0;
     return `
-      <div class="card card-interactive" style="padding: 16px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;" onclick="App.openTrack('${trackKey}')">
+      <div class="card card-interactive" style="padding: 16px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;" onclick="App.openChapterFromProgress('${mod.id}')">
         <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <span class="badge badge-monochrome">${icon}</span>
-            <span class="badge ${done === mods.length ? 'badge-emerald' : 'badge-monochrome'} tabular-nums">${done}/${mods.length} Bab</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+            <span class="badge badge-monochrome tabular-nums">BAB ${mod.chapter_order || 1}</span>
+            <span class="badge ${isDone ? 'badge-emerald' : 'badge-monochrome'} tabular-nums">${isDone ? '✓ Selesai (100%)' : 'Belum Selesai (0%)'}</span>
           </div>
-          <h3 style="font-size: 0.98rem; margin-bottom: 4px;">${title}</h3>
-          <p style="font-size: 0.8rem; color: var(--text-secondary);">${desc}</p>
+          <h3 style="font-size: 0.98rem; margin-bottom: 4px;">${escapeHtml(formatChapterTitle(mod))}</h3>
+          <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 10px;">${escapeHtml(mod.description || '')}</p>
+          <div style="width: 100%; height: 6px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-color);">
+            <div style="width: ${pct}%; height: 100%; background: var(--accent-emerald);"></div>
+          </div>
         </div>
         <div style="font-size: 0.8rem; font-weight: 700; color: var(--accent-emerald);">
-          Pelajari Modul PDF &amp; Video →
+          ${isDone ? 'Ulas Kembali Bab Ini →' : `Pelajari Bab ${mod.chapter_order || 1} →`}
         </div>
       </div>
     `;
   }
 
   function openTrack(trackKey) {
-    state.selectedTrack = trackKey;
-    const firstMod = window.CLUB_AKL_DATA.learningModules.find((m) => m.track === trackKey);
-    if (firstMod) state.activeStudyModuleId = firstMod.id;
     navigate('materi');
   }
 
@@ -1079,53 +1121,67 @@ const App = (() => {
   }
 
   function renderMateriView() {
-    const modules = window.CLUB_AKL_DATA.learningModules.filter((m) => m.track === state.selectedTrack);
+    const modules = getOrderedChapters();
     if (isModulesLoading && modules.length === 0) {
       return renderMateriSkeleton();
     }
-    const activeModule =
-      window.CLUB_AKL_DATA.learningModules.find((m) => m.id === state.activeStudyModuleId) || modules[0];
-    if (!activeModule) return '<div class="card">Belum ada modul tersedia pada jalur ini.</div>';
+
+    const isAdminUser = Boolean(state.currentUser && state.currentUser.role === 'admin');
+    const doneInRegistered = modules.filter((m) => state.completedModuleIds.includes(m.id)).length;
+
+    if (modules.length === 0) {
+      return `
+        <div class="card" style="padding: 32px 24px; text-align: center; max-width: 720px; margin: 0 auto;">
+          <span class="badge badge-monochrome" style="margin-bottom: 10px;">MATERI INTI AKUNTANSI (BAB 1, BAB 2, DST.)</span>
+          <h1 style="font-size: 1.4rem; margin-bottom: 8px;">Belum Ada Bab Materi yang Dipublikasikan</h1>
+          <p style="font-size: 0.9rem; color: var(--text-secondary); max-width: 520px; margin: 0 auto 20px;">
+            Materi disajikan langsung secara berurutan mulai dari <strong>Bab 1, Bab 2, dan seterusnya</strong> tanpa dipisah per kelas agar alur belajar fokus pada inti konsep akuntansi.
+          </p>
+          ${
+            isAdminUser
+              ? `
+            <button type="button" class="btn btn-primary btn-lg" onclick="App.openAddModuleModal()">
+              + Tambah Materi Bab 1 Sekarang
+            </button>
+          `
+              : `
+            <button type="button" class="btn btn-outline" onclick="App.navigate('kuis')">
+              Kerjakan Kuis Harian Sambil Menunggu Bab Baru →
+            </button>
+          `
+          }
+        </div>
+      `;
+    }
+
+    const activeModule = modules.find((m) => m.id === state.activeStudyModuleId) || modules[0];
     persistOpenedModuleOffline(activeModule);
 
     const isActiveCompleted = state.completedModuleIds.includes(activeModule.id);
     const chapters = Array.isArray(activeModule.video_chapters) && activeModule.video_chapters.length
       ? activeModule.video_chapters
-      : [{ time: '00:00', seconds: 0, title: activeModule.title, summary: activeModule.description }];
+      : [{ time: '00:00', seconds: 0, title: formatChapterTitle(activeModule), summary: activeModule.description }];
     const activeChapter = chapters[state.activeVideoChapterIdx] || chapters[0];
     const currentTab = state.studyModeTab === 'video' ? 'video' : 'baca';
     const safeYtId = extractSafeYouTubeId(activeModule.youtube_url || activeModule.youtube_video_id);
     const topicId = activeModule.topic_id || activeModule.id;
 
     return `
-      <!-- Info Banner Keputusan Desain Konten Mobile-First (Task 4 P1) -->
+      <!-- Header Ringkas Daftar Bab Materi Inti -->
       <div class="card" style="margin-bottom: 20px; padding: 16px 20px; background: var(--bg-subtle); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
         <div>
-          <div style="font-weight: 800; font-size: 0.92rem;">Materi Akuntansi Mobile-First, Video Adaptif &amp; Latihan Terhubung</div>
+          <div style="font-weight: 800; font-size: 0.94rem;">Daftar Materi Inti Terstruktur (Bab 1 – Bab ${modules.length})</div>
           <div style="font-size: 0.8rem; color: var(--text-secondary);">
-            Baca ringkasan konsep dan tabel jurnal langsung di aplikasi tanpa perlu zoom PDF, hemat kuota dengan video <em>lazy-load</em>, lalu langsung uji pemahaman di latihan topik terkait.
+            Pelajari konsep inti, tabel jurnal, dan video pembahasan secara berurutan dari Bab 1 dan seterusnya.
           </div>
         </div>
-        <span class="badge badge-emerald tabular-nums">${state.completedModuleIds.length}/${window.CLUB_AKL_DATA.learningModules.length} Modul Selesai</span>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="badge badge-emerald tabular-nums">${doneInRegistered}/${modules.length} Bab Selesai</span>
+          ${isAdminUser ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.openAddModuleModal()">+ Tambah Bab Baru</button>` : ''}
+        </div>
       </div>
 
-      <!-- Jalur Kurikulum Tabs -->
-      <div class="track-tabs-bar" role="tablist" aria-label="Pilih Jalur Kurikulum Akuntansi">
-        <button type="button" class="track-tab-btn ${state.selectedTrack === 'kelas_x' ? 'active' : ''}" onclick="App.selectMateriTrack('kelas_x')">
-          Kelas X (Dasar Akuntansi &amp; Jasa)
-        </button>
-        <button type="button" class="track-tab-btn ${state.selectedTrack === 'kelas_xi' ? 'active' : ''}" onclick="App.selectMateriTrack('kelas_xi')">
-          Kelas XI (Dagang, Rekonsiliasi &amp; Pajak)
-        </button>
-        <button type="button" class="track-tab-btn ${state.selectedTrack === 'kelas_xii' ? 'active' : ''}" onclick="App.selectMateriTrack('kelas_xii')">
-          Kelas XII (Manufaktur, Pemda &amp; Aset)
-        </button>
-        <button type="button" class="track-tab-btn lomba-tab ${state.selectedTrack === 'lomba' ? 'active' : ''}" onclick="App.selectMateriTrack('lomba')">
-          Modul Khusus Perlombaan (LKS &amp; Olimpiade)
-        </button>
-      </div>
-
-      <!-- Module Cards Grid -->
+      <!-- Daftar Kartu Bab (Bab 1, Bab 2, dst. — Tanpa Tab Pembagian Kelas) -->
       <div class="modules-grid" style="margin-bottom: 28px;">
         ${modules
           .map((mod) => {
@@ -1136,13 +1192,13 @@ const App = (() => {
               <article class="module-card ${isDone ? 'completed' : ''}" style="${isSelected ? 'border: 2px solid var(--text-primary);' : ''}">
                 <div>
                   <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
-                    <span class="badge badge-monochrome tabular-nums">Bab ${mod.chapter_order} • ${mod.duration_minutes} Menit</span>
+                    <span class="badge badge-monochrome tabular-nums">BAB ${mod.chapter_order || 1} • ${mod.duration_minutes || 35} Menit</span>
                     <span class="badge ${isDone ? 'badge-emerald' : 'badge-monochrome'}">
-                      ${isDone ? '✓ Selesai (+20 XP)' : 'Belum Dipelajari'}
+                      ${isDone ? `✓ Selesai (+${mod.xp_reward || 20} XP)` : 'Belum Dipelajari'}
                     </span>
                   </div>
 
-                  <h3 style="font-size: 1.04rem; margin-bottom: 8px;">${escapeHtml(mod.title)}</h3>
+                  <h3 style="font-size: 1.04rem; margin-bottom: 8px;">${escapeHtml(formatChapterTitle(mod))}</h3>
                   <p style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 12px;">
                     ${escapeHtml(mod.description)}
                   </p>
@@ -1162,8 +1218,8 @@ const App = (() => {
                     <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${mod.id}')">
                       Unduh PDF / Cetak
                     </button>
-                    <button type="button" class="btn btn-emerald btn-sm" onclick="App.startTopicPracticeQuiz('${modTopicId}', '${escapeHtml(mod.title)}', '${mod.track}')">
-                      Latihan Topik →
+                    <button type="button" class="btn btn-emerald btn-sm" onclick="App.startTopicPracticeQuiz('${modTopicId}', '${escapeHtml(formatChapterTitle(mod))}', '${mod.track || 'kelas_x'}')">
+                      Latihan Bab Ini →
                     </button>
                   </div>
                 </div>
@@ -1173,17 +1229,17 @@ const App = (() => {
           .join('')}
       </div>
 
-      <!-- Study Workspace (Bacaan Responsif Utama + Video Lazy-Load + Jembatan Latihan Soal) -->
+      <!-- Study Workspace -->
       <section id="study-workspace-anchor" class="card" style="border: 2px solid var(--text-primary);">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--border-color);">
           <div>
             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-              <span class="badge badge-monochrome">${escapeHtml(activeModule.track_label)}</span>
+              <span class="badge badge-monochrome tabular-nums">BAB ${activeModule.chapter_order || 1}</span>
               <span class="badge ${isActiveCompleted ? 'badge-emerald' : 'badge-amber'}">
                 ${isActiveCompleted ? '✓ Selesai Dipelajari (+20 XP Tercatat)' : 'Sedang Dipelajari'}
               </span>
             </div>
-            <h2 style="font-size: 1.28rem;">${escapeHtml(activeModule.title)}</h2>
+            <h2 style="font-size: 1.28rem;">${escapeHtml(formatChapterTitle(activeModule))}</h2>
           </div>
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -2529,11 +2585,12 @@ const App = (() => {
     if (isLeaderboardLoading && rows.length === 0) {
       return renderLeaderboardSkeleton();
     }
+    const isAdminUser = Boolean(state.currentUser && state.currentUser.role === 'admin');
     const top3 = rows.slice(0, 3);
     const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean); // #2, #1, #3
 
     return `
-      <!-- Header & Filter Mode Leaderboard (PRD BAB 3.4) -->
+      <!-- Header & Filter Mode Leaderboard -->
       <div class="card" style="margin-bottom: 22px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
           <div>
@@ -2544,14 +2601,21 @@ const App = (() => {
             </p>
           </div>
 
-          <!-- Filter Periode: Mingguan vs Sepanjang Waktu -->
-          <div class="role-switch-group leaderboard-period-switch" style="padding: 4px;">
-            <button type="button" class="role-switch-btn ${state.leaderboardPeriod === 'weekly' ? 'active' : ''}" onclick="App.setLeaderboardFilter('weekly', null)">
-              Mingguan (Reset Senin 00:00)
-            </button>
-            <button type="button" class="role-switch-btn ${state.leaderboardPeriod === 'all_time' ? 'active' : ''}" onclick="App.setLeaderboardFilter('all_time', null)">
-              Sepanjang Waktu (All-Time XP)
-            </button>
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <!-- Filter Periode: Mingguan vs Sepanjang Waktu -->
+            <div class="role-switch-group leaderboard-period-switch" style="padding: 4px;">
+              <button type="button" class="role-switch-btn ${state.leaderboardPeriod === 'weekly' ? 'active' : ''}" onclick="App.setLeaderboardFilter('weekly', null)">
+                Mingguan (Reset Senin 00:00)
+              </button>
+              <button type="button" class="role-switch-btn ${state.leaderboardPeriod === 'all_time' ? 'active' : ''}" onclick="App.setLeaderboardFilter('all_time', null)">
+                Sepanjang Waktu (All-Time XP)
+              </button>
+            </div>
+            ${
+              isAdminUser
+                ? `<button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">Reset Papan Peringkat</button>`
+                : ''
+            }
           </div>
         </div>
 
@@ -2660,23 +2724,116 @@ const App = (() => {
     renderAll();
   }
 
+  function openResetLeaderboardDialog() {
+    if (!state.currentUser || state.currentUser.role !== 'admin') {
+      showToast('HTTP 403 Forbidden: Hanya Admin yang dapat mereset Papan Peringkat.');
+      return;
+    }
+
+    let dialog = document.getElementById('reset-leaderboard-dialog');
+    if (dialog) dialog.remove();
+
+    dialog = document.createElement('dialog');
+    dialog.id = 'reset-leaderboard-dialog';
+    dialog.className = 'confirm-dialog';
+    dialog.setAttribute('closedby', 'any');
+    dialog.setAttribute('aria-labelledby', 'reset-lb-title');
+
+    dialog.innerHTML = `
+      <span class="badge badge-danger" style="margin-bottom: 8px;">KONFIRMASI TINDAKAN ADMIN</span>
+      <h1 id="reset-lb-title" style="font-size: 1.25rem; margin-bottom: 8px;">Reset Papan Peringkat Siswa?</h1>
+      <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 18px;">
+        Pilih cakupan reset yang ingin Anda jalankan di database server. Tindakan ini diproteksi oleh verifikasi peran Admin di server PostgreSQL:
+      </p>
+      <form method="dialog" style="display: flex; flex-direction: column; gap: 10px;">
+        <button type="submit" value="weekly" class="btn btn-outline" style="width: 100%; justify-content: center;">
+          Reset XP Mingguan Saja (Weekly XP → 0)
+        </button>
+        <button type="submit" value="all" class="btn btn-danger" style="width: 100%; justify-content: center;">
+          Reset Total Seluruh XP &amp; Streak Peringkat ke 0
+        </button>
+        <button type="submit" value="cancel" autofocus class="btn btn-subtle" style="width: 100%; justify-content: center;">
+          Batal
+        </button>
+      </form>
+    `;
+
+    dialog.addEventListener('close', async () => {
+      const action = dialog.returnValue;
+      dialog.returnValue = '';
+      dialog.remove();
+      if (action === 'weekly' || action === 'all') {
+        await executeAdminResetLeaderboard(action);
+      }
+    });
+
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => {
+        pressedOutside = outside(e);
+      });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && outside(e)) dialog.close();
+      });
+    }
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  async function executeAdminResetLeaderboard(scope = 'all') {
+    if (!supabaseClient || !state.currentUser || state.currentUser.role !== 'admin') {
+      showToast('HTTP 403 Forbidden: Hanya Admin yang diizinkan mereset Papan Peringkat.');
+      return;
+    }
+
+    try {
+      const { data, error } = await supabaseClient.rpc('admin_reset_leaderboard', {
+        p_scope: scope
+      });
+      if (error) {
+        showToast(`HTTP 403 Forbidden: Gagal mereset peringkat (${error.message}).`);
+        return;
+      }
+
+      // Bersihkan seluruh cache SWR leaderboard agar tampilan langsung ter-update
+      swrMemoryCache.forEach((_, k) => {
+        if (k.startsWith('leaderboard_')) swrMemoryCache.delete(k);
+      });
+      try {
+        const all = JSON.parse(localStorage.getItem(SWR_STORAGE_KEY) || '{}');
+        Object.keys(all).forEach((k) => {
+          if (k.startsWith('leaderboard_')) delete all[k];
+        });
+        localStorage.setItem(SWR_STORAGE_KEY, JSON.stringify(all));
+      } catch (e) {}
+
+      await fetchLeaderboardFromSupabase(true);
+      renderAll();
+      showToast(
+        scope === 'weekly'
+          ? `XP Mingguan berhasil di-reset ke 0 untuk ${data?.affectedStudents ?? 0} siswa.`
+          : `Seluruh XP & Streak Papan Peringkat berhasil di-reset ke 0 (${data?.affectedStudents ?? 0} siswa).`
+      );
+    } catch (e) {
+      showToast('Gagal menghubungi server saat mereset papan peringkat.');
+    }
+  }
+
   // ==========================================================================
-  // 5B. PROFIL & PROGRES BAB SISWA VIEW (TASK 2 P0 — PENGGANTI SLOT KE-5 MOBILE NAV)
+  // 5B. PROFIL & PROGRES PER BAB TERDAFTAR VIEW
   // ==========================================================================
   function renderProfileView() {
     const u = state.currentUser;
     if (!u) return renderGuestLandingView();
     const isAdminUser = u.role === 'admin';
-    const allModules = window.CLUB_AKL_DATA.learningModules || [];
-    const doneCount = state.completedModuleIds.length;
-    const totalPct = allModules.length ? Math.round((doneCount / allModules.length) * 100) : 0;
-
-    const tracks = [
-      { key: 'kelas_x', label: 'Kelas X AKL — Dasar Akuntansi & Perusahaan Jasa' },
-      { key: 'kelas_xi', label: 'Kelas XI AKL — Perusahaan Dagang, Rekonsiliasi & Pajak' },
-      { key: 'kelas_xii', label: 'Kelas XII AKL — Manufaktur, Akuntansi Pemda & Aset Tetap' },
-      { key: 'lomba', label: 'Tim Lomba — Soal HOTS LKS & Olimpiade Akuntansi' }
-    ];
+    const allChapters = getOrderedChapters();
+    const doneCount = allChapters.filter((m) => state.completedModuleIds.includes(m.id)).length;
+    const totalPct = allChapters.length ? Math.round((doneCount / allChapters.length) * 100) : 0;
 
     return `
       <div class="card" style="margin-bottom: 20px;">
@@ -2721,8 +2878,8 @@ const App = (() => {
               <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">${u.streak_freezes || 0} Freeze</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.74rem; color: var(--text-secondary);">Penyelesaian Materi</div>
-              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">${doneCount}/${allModules.length} Bab (${totalPct}%)</div>
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">Penyelesaian Bab</div>
+              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">${doneCount}/${allChapters.length} Bab (${totalPct}%)</div>
             </div>
           </div>
         `
@@ -2730,9 +2887,12 @@ const App = (() => {
           <div style="margin-top: 16px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
             <div>
               <div style="font-weight: 800; font-size: 0.94rem;">Panel Pengelola &amp; Multi-Document Parser</div>
-              <div style="font-size: 0.82rem; color: var(--text-secondary);">Kelola unggahan soal PDF/Word, jadwal kuis harian 00:00 WIB, dan modul pembelajaran.</div>
+              <div style="font-size: 0.82rem; color: var(--text-secondary);">Kelola materi berurutan per bab (Bab 1, Bab 2, dst.), bank soal, dan reset papan peringkat.</div>
             </div>
-            <button type="button" class="btn btn-primary" onclick="App.navigate('admin')">Masuk ke Admin CMS →</button>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">Reset Papan Peringkat</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">Masuk ke Admin CMS →</button>
+            </div>
           </div>
         `
         }
@@ -2741,33 +2901,50 @@ const App = (() => {
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-monochrome">RINGKASAN PROGRES KURIKULUM</span>
-            <h2 style="font-size: 1.2rem; margin-top: 4px;">Progres Penyelesaian Bab per Jalur Kelas</h2>
+            <span class="badge badge-monochrome">PROGRES BELAJAR PER BAB</span>
+            <h2 style="font-size: 1.2rem; margin-top: 4px;">Status Penyelesaian untuk Masing-Masing Bab Terdaftar</h2>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">Buka Semua Materi →</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">Buka Daftar Materi →</button>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 12px;">
-          ${tracks
-            .map((t) => {
-              const mods = allModules.filter((m) => m.track === t.key);
-              const done = mods.filter((m) => state.completedModuleIds.includes(m.id)).length;
-              const pct = mods.length ? Math.round((done / mods.length) * 100) : 0;
-              return `
-                <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px;">
-                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px;">
-                    <div style="font-weight: 700; font-size: 0.92rem;">${escapeHtml(t.label)}</div>
-                    <span class="badge ${done === mods.length && mods.length > 0 ? 'badge-emerald' : 'badge-monochrome'} tabular-nums">${done}/${mods.length} Bab (${pct}%)</span>
+        ${
+          allChapters.length === 0
+            ? `
+          <div style="background: var(--bg-subtle); border: 1px dashed var(--border-strong); border-radius: 12px; padding: 20px; text-align: center;">
+            <div style="font-weight: 700; font-size: 0.92rem; margin-bottom: 4px;">Belum Ada Bab Materi yang Terdaftar</div>
+            <p style="font-size: 0.82rem; color: var(--text-secondary);">Progres per bab akan tampil otomatis di sini begitu pengajar mempublikasikan Bab 1, Bab 2, dan seterusnya.</p>
+          </div>
+        `
+            : `
+          <div style="display: flex; flex-direction: column; gap: 12px;">
+            ${allChapters
+              .map((mod) => {
+                const isDone = state.completedModuleIds.includes(mod.id);
+                const pct = isDone ? 100 : 0;
+                return `
+                  <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;">
+                      <div style="font-weight: 700; font-size: 0.92rem;">
+                        <span class="badge badge-monochrome tabular-nums" style="margin-right: 6px;">BAB ${mod.chapter_order || 1}</span>
+                        ${escapeHtml(formatChapterTitle(mod))}
+                      </div>
+                      <span class="badge ${isDone ? 'badge-emerald' : 'badge-monochrome'} tabular-nums">
+                        ${isDone ? `✓ Selesai (+${mod.xp_reward || 20} XP)` : 'Belum Selesai (0%)'}
+                      </span>
+                    </div>
+                    <div style="width: 100%; height: 8px; background: var(--bg-surface); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-color); margin-bottom: 10px;">
+                      <div style="width: ${pct}%; height: 100%; background: var(--accent-emerald);"></div>
+                    </div>
+                    <button type="button" class="btn btn-subtle btn-sm" onclick="App.openChapterFromProgress('${mod.id}')">
+                      ${isDone ? 'Buka Kembali Bab Ini →' : `Pelajari Bab ${mod.chapter_order || 1} →`}
+                    </button>
                   </div>
-                  <div style="width: 100%; height: 8px; background: var(--bg-surface); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-color); margin-bottom: 10px;">
-                    <div style="width: ${pct}%; height: 100%; background: var(--accent-emerald);"></div>
-                  </div>
-                  <button type="button" class="btn btn-subtle btn-sm" onclick="App.openTrack('${t.key}')">Pelajari Jalur Ini →</button>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+        }
       </div>
     `;
   }
@@ -3515,50 +3692,106 @@ const App = (() => {
     renderAll();
   }
 
-  // TAB 3: MANAJEMEN MODUL PDF & VIDEO PEMBAHASAN
+  // TAB 3: MANAJEMEN BAB MATERI INTI (PDF & VIDEO PEMBAHASAN)
   function renderAdminModulesTab() {
+    const orderedModules = getOrderedChapters();
     return `
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-monochrome">MODUL PDF + YOUTUBE UNLISTED EMBED</span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Daftar Modul Pembelajaran Aktif (${window.CLUB_AKL_DATA.learningModules.length} Bab)</h2>
+            <span class="badge badge-monochrome">MATERI INTI BERURUTAN PER BAB (BAB 1, BAB 2, DST.)</span>
+            <h2 style="font-size: 1.25rem; margin-top: 4px;">Daftar Bab Materi Aktif (${orderedModules.length} Bab)</h2>
           </div>
           <button type="button" class="btn btn-primary" onclick="App.openAddModuleModal()">
-            + Tambah Modul PDF &amp; Video Baru
+            + Tambah Bab Materi Baru
           </button>
         </div>
 
-        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
+        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Daftar Bab Materi Inti">
           <table class="journal-table tabular-nums">
             <thead>
               <tr>
-                <th>Jalur Kelas</th>
-                <th>Judul Bab Materi</th>
+                <th>Urutan Bab</th>
+                <th>Judul Inti Materi</th>
                 <th>File Modul PDF</th>
                 <th>YouTube ID &amp; Chapters</th>
                 <th>Reward</th>
+                <th>Aksi Admin</th>
               </tr>
             </thead>
             <tbody>
-              ${window.CLUB_AKL_DATA.learningModules
-                .map(
-                  (m) => `
-                <tr>
-                  <td><span class="badge badge-monochrome">${escapeHtml(m.track_label)}</span></td>
-                  <td style="font-weight: 700;">${escapeHtml(m.title)}</td>
-                  <td style="font-family: var(--font-mono); font-size: 0.78rem;">${escapeHtml(m.pdf_filename)} (${m.pdf_size_kb} KB)</td>
-                  <td style="font-family: var(--font-mono); font-size: 0.78rem;">ID: ${m.youtube_video_id} (${m.video_chapters.length} ts)</td>
-                  <td style="font-weight: 800; color: var(--accent-amber);">+${m.xp_reward} XP</td>
-                </tr>
-              `
-                )
-                .join('')}
+              ${
+                orderedModules.length > 0
+                  ? orderedModules
+                      .map(
+                        (m, idx) => `
+                  <tr>
+                    <td><span class="badge badge-monochrome tabular-nums">Bab ${m.chapter_order || idx + 1}</span></td>
+                    <td style="font-weight: 700;">${escapeHtml(formatChapterTitle(m))}</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">${escapeHtml(m.pdf_filename)} (${m.pdf_size_kb} KB)</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">ID: ${escapeHtml(m.youtube_video_id)} (${(m.video_chapters || []).length} ts)</td>
+                    <td style="font-weight: 800; color: var(--accent-amber);">+${m.xp_reward || 20} XP</td>
+                    <td>
+                      <button type="button" class="btn btn-subtle btn-sm" style="color: var(--accent-danger);" onclick="App.deleteModuleAdmin('${m.id}')">
+                        Hapus Bab
+                      </button>
+                    </td>
+                  </tr>
+                `
+                      )
+                      .join('')
+                  : `
+                  <tr>
+                    <td colspan="6" style="text-align: center; color: var(--text-secondary); padding: 20px;">
+                      Belum ada bab materi yang dipublikasikan. Klik tombol <strong>+ Tambah Bab Materi Baru</strong> untuk mulai menyusun Bab 1, Bab 2, dan seterusnya.
+                    </td>
+                  </tr>
+                `
+              }
             </tbody>
           </table>
         </div>
       </div>
     `;
+  }
+
+  async function deleteModuleAdmin(modId) {
+    if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
+      showToast('HTTP 403 Forbidden: Hanya Admin yang dapat menghapus bab materi.');
+      return;
+    }
+    if (!modId) return;
+
+    const targetMod = window.CLUB_AKL_DATA.learningModules.find((m) => m.id === modId);
+    const label = targetMod ? formatChapterTitle(targetMod) : 'Bab Materi';
+
+    const { error } = await supabaseClient.from('learning_modules').delete().eq('id', modId);
+    if (error) {
+      showToast(`HTTP 403 Forbidden (RLS): Gagal menghapus bab (${error.message}).`);
+      return;
+    }
+
+    window.CLUB_AKL_DATA.learningModules = window.CLUB_AKL_DATA.learningModules.filter((m) => m.id !== modId);
+    try {
+      const offlineMap = JSON.parse(localStorage.getItem(OFFLINE_MODULES_KEY) || '{}');
+      delete offlineMap[modId];
+      localStorage.setItem(OFFLINE_MODULES_KEY, JSON.stringify(offlineMap));
+    } catch (e) {}
+
+    swrMemoryCache.delete('learning_modules_published');
+    try {
+      const swrAll = JSON.parse(localStorage.getItem(SWR_STORAGE_KEY) || '{}');
+      delete swrAll.learning_modules_published;
+      localStorage.setItem(SWR_STORAGE_KEY, JSON.stringify(swrAll));
+    } catch (e) {}
+
+    if (state.activeStudyModuleId === modId) {
+      const remaining = getOrderedChapters();
+      state.activeStudyModuleId = remaining[0]?.id || '';
+    }
+    saveState();
+    renderAll();
+    showToast(`"${label}" berhasil dihapus dari daftar bab aktif.`);
   }
 
   // TAB 4: PROTEKSI JALUR LOGIN ADMIN & DAFTAR SISWA TERAUTENTIKASI (PRD BAB 2.2)
@@ -3578,9 +3811,14 @@ const App = (() => {
               Jalur Login Admin dikunci eksklusif untuk akun Google <strong>${escapeHtml(adminEmail)}</strong>. Seluruh akun Google lain hanya diizinkan masuk melalui <strong>Jalur Login Siswa</strong>.
             </p>
           </div>
-          <button type="button" class="btn btn-danger btn-sm" onclick="App.resetAllDemoData()">
-            Reset Cache Lokal Browser
-          </button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">
+              Reset Papan Peringkat
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.resetAllDemoData()">
+              Reset Cache Lokal Browser
+            </button>
+          </div>
         </div>
 
         <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
@@ -3756,15 +3994,14 @@ const App = (() => {
   async function fetchModulesFromSupabase(force = false) {
     if (!supabaseClient) return;
     const applyModulesRows = (data) => {
-      if (!Array.isArray(data) || data.length === 0) return;
-      const existingIds = new Set(window.CLUB_AKL_DATA.learningModules.map((m) => m.id));
-      data.forEach((row) => {
-        const mapped = {
+      if (!Array.isArray(data)) return;
+      const mappedList = data
+        .map((row) => ({
           id: row.id,
           topic_id: row.topic_id || row.id,
-          track: row.track,
-          track_label: row.track_label || 'Modul Akuntansi',
-          chapter_order: row.chapter_order || 1,
+          track: row.track || 'kelas_x',
+          track_label: row.track_label || `Bab ${row.chapter_order || 1}`,
+          chapter_order: Number(row.chapter_order) || 1,
           title: row.title,
           description: row.description,
           duration_minutes: row.duration_minutes || 35,
@@ -3778,22 +4015,22 @@ const App = (() => {
           xp_reward: row.xp_reward || 20,
           video_chapters: Array.isArray(row.video_chapters) ? row.video_chapters : [],
           pdf_content: row.pdf_content || null
-        };
-        if (existingIds.has(row.id)) {
-          const idx = window.CLUB_AKL_DATA.learningModules.findIndex((m) => m.id === row.id);
-          if (idx >= 0) {
-            window.CLUB_AKL_DATA.learningModules[idx] = {
-              ...window.CLUB_AKL_DATA.learningModules[idx],
-              ...mapped,
-              pdf_content: mapped.pdf_content && Object.keys(mapped.pdf_content).length
-                ? mapped.pdf_content
-                : window.CLUB_AKL_DATA.learningModules[idx].pdf_content
-            };
-          }
-        } else {
-          window.CLUB_AKL_DATA.learningModules.push(mapped);
-        }
-      });
+        }))
+        .sort((a, b) => a.chapter_order - b.chapter_order);
+
+      window.CLUB_AKL_DATA.learningModules = mappedList;
+
+      // Sinkronkan cache offline hanya untuk bab yang masih aktif di server
+      try {
+        const validIds = new Set(mappedList.map((m) => m.id));
+        const offlineMap = JSON.parse(localStorage.getItem(OFFLINE_MODULES_KEY) || '{}');
+        Object.keys(offlineMap).forEach((k) => {
+          if (!validIds.has(k)) delete offlineMap[k];
+        });
+        localStorage.setItem(OFFLINE_MODULES_KEY, JSON.stringify(offlineMap));
+      } catch (e) {}
+
+      isModulesLoading = false;
       renderAll();
     };
 
@@ -3994,6 +4231,7 @@ const App = (() => {
       }
 
       await loadAuthoritativeUserProfile(otpData.session.user, loginIntent);
+      fetchModulesFromSupabase();
       fetchLeaderboardFromSupabase();
       fetchDailyQuizStateFromServer(false);
     } catch (err) {
@@ -4346,35 +4584,31 @@ Utang Dagang | — | 19.200.000</textarea>
   function openAddModuleModal() {
     const root = document.getElementById('modal-root');
     if (!root) return;
+    const nextOrder = getOrderedChapters().length + 1;
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
         <div class="modal-panel modal-xl" style="max-width: 720px;" onclick="event.stopPropagation()">
-          <span class="badge badge-emerald" style="margin-bottom: 6px;">DUAL-FORMAT ACCOUNTING MODULE PARSER</span>
-          <h3 style="font-size: 1.2rem; margin-bottom: 12px;">Tambah Modul Materi (Markdown Responsif + PDF Sekunder + YouTube Unlisted)</h3>
+          <span class="badge badge-emerald" style="margin-bottom: 6px;">MATERI INTI BERURUTAN PER BAB</span>
+          <h3 style="font-size: 1.2rem; margin-bottom: 12px;">Tambah Bab Materi Baru (Bab 1, Bab 2, dst. • Markdown + PDF + Video)</h3>
           <form onsubmit="App.submitNewModuleForm(event)" style="display: flex; flex-direction: column; gap: 12px;">
             <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div>
-                <label class="form-label">Kategori Kurikulum:</label>
-                <select id="new-mod-track" class="form-select">
-                  <option value="kelas_x">Kelas X • Dasar Akuntansi</option>
-                  <option value="kelas_xi">Kelas XI • Akuntansi Dagang &amp; Pajak</option>
-                  <option value="kelas_xii">Kelas XII • Manufaktur &amp; Pemerintah</option>
-                  <option value="lomba">Tim Lomba • LKS &amp; Olimpiade</option>
-                </select>
+                <label class="form-label" for="new-mod-order">Urutan Bab Materi (Bab ke-):</label>
+                <input type="number" id="new-mod-order" class="form-input tabular-nums" min="1" max="99" value="${nextOrder}" required />
               </div>
               <div>
-                <label class="form-label">ID Topik Latihan Terhubung (topic_id):</label>
-                <input type="text" id="new-mod-topic-id" class="form-input" placeholder="Contoh: mod-xi-02" value="mod-xi-01" required />
+                <label class="form-label" for="new-mod-topic-id">Kode Topik Latihan Terhubung (topic_id):</label>
+                <input type="text" id="new-mod-topic-id" class="form-input" placeholder="Contoh: bab-${nextOrder}" value="bab-${nextOrder}" required />
               </div>
             </div>
 
             <div>
-              <label class="form-label">Judul Bab Materi:</label>
-              <input type="text" id="new-mod-title" class="form-input" required placeholder="Contoh: Bab 4: Penyusunan Neraca Lajur & Laporan Keuangan" />
+              <label class="form-label" for="new-mod-title">Judul Inti Bab Materi:</label>
+              <input type="text" id="new-mod-title" class="form-input" required placeholder="Contoh: Bab ${nextOrder}: Persamaan Dasar Akuntansi &amp; Analisis Transaksi" />
             </div>
 
             <div>
-              <label class="form-label">Deskripsi Ringkas:</label>
+              <label class="form-label" for="new-mod-desc">Deskripsi Ringkas:</label>
               <textarea id="new-mod-desc" class="form-textarea" rows="2" required placeholder="Ringkasan kompetensi bab..."></textarea>
             </div>
 
@@ -4384,7 +4618,7 @@ Utang Dagang | — | 19.200.000</textarea>
             </div>
 
             <div>
-              <label class="form-label">Konten Utama Mobile-First (Markdown &amp; Tabel Jurnal Pipa |):</label>
+              <label class="form-label" for="new-mod-markdown">Konten Utama Mobile-First (Markdown &amp; Tabel Jurnal Pipa |):</label>
               <textarea id="new-mod-markdown" class="form-textarea" rows="6" style="font-family: var(--font-mono); font-size: 0.82rem;" required>## Ringkasan Konsep Inti
 Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
 
@@ -4396,17 +4630,17 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
 
             <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div>
-                <label class="form-label">URL / Nama File PDF (Unduhan Sekunder):</label>
-                <input type="text" id="new-mod-pdf" class="form-input" value="Modul_AKL_Tambahan.pdf" required />
+                <label class="form-label" for="new-mod-pdf">URL / Nama File PDF (Unduhan Sekunder):</label>
+                <input type="text" id="new-mod-pdf" class="form-input" value="Modul_Bab_${nextOrder}_AKL.pdf" required />
               </div>
               <div>
-                <label class="form-label">URL / ID YouTube Unlisted (Bukan .mp4):</label>
+                <label class="form-label" for="new-mod-yt">URL / ID YouTube Unlisted (Bukan .mp4):</label>
                 <input type="text" id="new-mod-yt" class="form-input" value="https://youtu.be/M7lc1UVf-VE" required />
               </div>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
               <button type="button" class="btn btn-outline" onclick="App.closeModal()">Batal</button>
-              <button type="submit" class="btn btn-primary">Simpan &amp; Publikasikan Modul</button>
+              <button type="submit" class="btn btn-primary">Simpan &amp; Publikasikan Bab ${nextOrder}</button>
             </div>
           </form>
         </div>
@@ -4454,13 +4688,17 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
   async function submitNewModuleForm(e) {
     e.preventDefault();
     if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
-      showToast('HTTP 403 Forbidden: Hanya akun Admin yang dapat menambahkan modul materi.');
+      showToast('HTTP 403 Forbidden: Hanya akun Admin yang dapat menambahkan bab materi.');
       return;
     }
 
-    const track = document.getElementById('new-mod-track').value;
+    const chapterOrder = Math.max(
+      1,
+      parseInt(document.getElementById('new-mod-order')?.value, 10) || getOrderedChapters().length + 1
+    );
     const topicId = document.getElementById('new-mod-topic-id').value.trim();
-    const title = document.getElementById('new-mod-title').value.trim();
+    const rawTitle = document.getElementById('new-mod-title').value.trim();
+    const title = /^bab\s*\d+/i.test(rawTitle) ? rawTitle : `Bab ${chapterOrder}: ${rawTitle}`;
     const desc = document.getElementById('new-mod-desc').value.trim();
     const contentMarkdown = document.getElementById('new-mod-markdown').value.trim();
     const pdf = document.getElementById('new-mod-pdf').value.trim();
@@ -4477,14 +4715,8 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       return;
     }
 
-    const labels = {
-      kelas_x: 'Kelas X • Dasar Akuntansi',
-      kelas_xi: 'Kelas XI • Akuntansi Dagang & Pajak',
-      kelas_xii: 'Kelas XII • Manufaktur & Audit',
-      lomba: 'Tim Lomba • LKS & Olimpiade'
-    };
-
-    const chapterOrder = window.CLUB_AKL_DATA.learningModules.filter((m) => m.track === track).length + 1;
+    const track = 'kelas_x';
+    const chapterLabel = `Bab ${chapterOrder}`;
     const defaultChapters = [
       { time: '00:00', seconds: 0, title: 'Konsep Dasar & Pengantar Bab', summary: desc },
       { time: '05:30', seconds: 330, title: 'Analisis Bukti Transaksi & Penjurnalan', summary: 'Langkah praktis pencatatan jurnal Debit dan Kredit.' },
@@ -4496,11 +4728,11 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     const { data: insertedRow, error } = await supabaseClient
       .from('learning_modules')
       .insert({
-        topic_id: topicId || `mod-${track}-${chapterOrder}`,
+        topic_id: topicId || `bab-${chapterOrder}`,
         title,
         description: desc,
         track,
-        track_label: labels[track],
+        track_label: chapterLabel,
         chapter_order: chapterOrder,
         duration_minutes: 40,
         content_markdown: contentMarkdown,
@@ -4518,7 +4750,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       .single();
 
     if (error) {
-      showToast(`HTTP 403 Forbidden (RLS): Gagal menyimpan modul (${error.message}).`);
+      showToast(`HTTP 403 Forbidden (RLS): Gagal menyimpan bab materi (${error.message}).`);
       return;
     }
 
@@ -4526,8 +4758,8 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       id: insertedRow.id,
       topic_id: insertedRow.topic_id || insertedRow.id,
       track,
-      track_label: labels[track],
-      chapter_order: insertedRow.chapter_order,
+      track_label: chapterLabel,
+      chapter_order: Number(insertedRow.chapter_order) || chapterOrder,
       title: insertedRow.title,
       description: insertedRow.description,
       duration_minutes: insertedRow.duration_minutes,
@@ -4544,9 +4776,20 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     };
 
     window.CLUB_AKL_DATA.learningModules.push(newMod);
+    window.CLUB_AKL_DATA.learningModules.sort((a, b) => (Number(a.chapter_order) || 1) - (Number(b.chapter_order) || 1));
+    state.activeStudyModuleId = newMod.id;
+
+    swrMemoryCache.delete('learning_modules_published');
+    try {
+      const swrAll = JSON.parse(localStorage.getItem(SWR_STORAGE_KEY) || '{}');
+      delete swrAll.learning_modules_published;
+      localStorage.setItem(SWR_STORAGE_KEY, JSON.stringify(swrAll));
+    } catch (e) {}
+
     closeModal();
+    saveState();
     renderAll();
-    showToast(`Modul "${title}" berhasil dipublikasikan ke server dalam format Markdown mobile-first.`);
+    showToast(`"${title}" berhasil dipublikasikan ke daftar materi inti.`);
   }
 
   function openAdminAccessPromptModal() {
@@ -4683,6 +4926,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     toggleTheme,
     switchRolePreset,
     openTrack,
+    openChapterFromProgress,
     selectMateriTrack,
     openModuleWorkspace,
     setStudyModeTab,
@@ -4697,6 +4941,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     confirmSubmitQuizModal,
     resetDailyQuizDemo,
     setLeaderboardFilter,
+    openResetLeaderboardDialog,
     setAdminTab,
     loadSampleParserBatch,
     handleAdminFileUpload,
@@ -4708,6 +4953,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     publishStagingToQuestionBank,
     autoGenerateMixedQuizPackage,
     toggleScheduleDayStatus,
+    deleteModuleAdmin,
     toggleUserRoleSuperAdmin,
     resetAllDemoData,
     openGoogleLoginModal,
