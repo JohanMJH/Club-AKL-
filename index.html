@@ -35,7 +35,7 @@
     })();
   </script>
 </head>
-<body>
+<body class="is-guest">
 
   <!-- ========================================================================
        STATUS BAR ZONA WAKTU STANDAR ASIA/JAKARTA (WIB / UTC+7) & STATUS LOGIN
@@ -48,10 +48,10 @@
 
     <div class="rbac-right" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       <div class="wib-clock-pill tabular-nums" title="Zona Waktu Terkunci Asia/Jakarta (UTC+7) di Level Server PostgreSQL">
-        <span class="wib-dot"></span>
-        <span id="wib-live-clock">WIB 13:45:00</span>
+        <span class="wib-dot" aria-hidden="true"></span>
+        <span id="wib-live-clock">WIB --:--:--</span>
         <span class="wib-sep" style="opacity: 0.45;">|</span>
-        <span id="wib-reset-countdown" class="wib-reset">Reset Kuis 00:00: 10j 14m</span>
+        <span id="wib-reset-countdown" class="wib-reset">Reset 00:00: --</span>
       </div>
     </div>
   </div>
@@ -138,15 +138,15 @@
         </div>
 
         <div class="header-actions">
-          <!-- Indikator Gamifikasi Real-Time: Daily Streak & XP -->
-          <button type="button" class="gamification-pill streak-pill tabular-nums" id="header-streak-pill" onclick="App.navigate('peringkat')" title="Daily Streak Aktif & Streak Freeze">
+          <!-- Indikator Gamifikasi Real-Time: Daily Streak & XP (Disembunyikan saat belum login) -->
+          <button type="button" class="gamification-pill streak-pill tabular-nums" id="header-streak-pill" style="display: none;" onclick="App.navigate('peringkat')" title="Daily Streak Aktif & Streak Freeze">
             <span class="pill-label">Streak:</span>
-            <span id="header-streak-val">14 Hari</span>
-            <span id="header-freeze-badge" class="pill-extra" style="font-size: 0.7rem; opacity: 0.85;">(Freeze: 2)</span>
+            <span id="header-streak-val">0 Hari</span>
+            <span id="header-freeze-badge" class="pill-extra" style="font-size: 0.7rem; opacity: 0.85;">(Freeze: 0)</span>
           </button>
 
-          <button type="button" class="gamification-pill xp-pill tabular-nums" id="header-xp-pill" onclick="App.navigate('peringkat')" title="Total Akumulasi XP">
-            <span id="header-xp-val">2.840 XP</span>
+          <button type="button" class="gamification-pill xp-pill tabular-nums" id="header-xp-pill" style="display: none;" onclick="App.navigate('peringkat')" title="Total Akumulasi XP">
+            <span id="header-xp-val">0 XP</span>
           </button>
 
           <!-- Sun / Moon Dark Mode Toggle (PRD BAB 4.1) -->

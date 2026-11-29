@@ -151,12 +151,18 @@ const App = (() => {
     showToast(next === 'dark' ? 'Mode Gelap diaktifkan' : 'Mode Terang diaktifkan');
   }
 
+  let serverClockOffsetMs = 0;
+
+  function getWibDateObj() {
+    const syncedNowMs = Date.now() + serverClockOffsetMs;
+    const now = new Date(syncedNowMs);
+    const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+    return new Date(utcMs + 7 * 3600000);
+  }
+
   function startWibLiveClock() {
     const updateClock = () => {
-      const now = new Date();
-      // Hitung waktu Asia/Jakarta (UTC+7)
-      const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-      const wibDate = new Date(utcMs + 7 * 3600000);
+      const wibDate = getWibDateObj();
 
       const hh = String(wibDate.getHours()).padStart(2, '0');
       const mm = String(wibDate.getMinutes()).padStart(2, '0');
@@ -169,7 +175,7 @@ const App = (() => {
       const clockEl = document.getElementById('wib-live-clock');
       const resetEl = document.getElementById('wib-reset-countdown');
       if (clockEl) clockEl.textContent = `WIB ${hh}:${mm}:${ss}`;
-      if (resetEl) resetEl.textContent = `Reset Paket 00:00: ${remHours}j ${remMins}m`;
+      if (resetEl) resetEl.textContent = `Reset 00:00: ${remHours}j ${remMins}m`;
     };
     updateClock();
     if (wibClockInterval) clearInterval(wibClockInterval);
@@ -243,12 +249,19 @@ const App = (() => {
   // RENDER ORCHESTRATOR
   // ==========================================================================
   function renderAll() {
+    const isGuest = !state.currentUser;
+    document.body.classList.toggle('is-guest', isGuest);
+
+    if (isGuest && state.currentView !== 'beranda') {
+      state.currentView = 'beranda';
+    }
+
     renderRbacTopBar();
     renderHeaderAndNav();
     const container = document.getElementById('app-main-content');
     if (!container) return;
 
-    if (!state.currentUser && state.currentView === 'beranda') {
+    if (isGuest) {
       container.innerHTML = renderGuestLandingView();
       return;
     }
@@ -390,7 +403,7 @@ const App = (() => {
 
             <div class="hero-cta-row">
               <button type="button" class="google-oauth-btn" onclick="App.triggerRealSupabaseGoogleOAuth('student')">
-                <span class="google-icon-wrap">
+                <span class="google-icon-wrap" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
                 </span>
                 <span>Masuk sebagai Siswa (Google)</span>
@@ -399,6 +412,25 @@ const App = (() => {
               <button type="button" class="btn btn-outline btn-lg" onclick="App.openGoogleLoginModal('', 'admin')">
                 <span>Jalur Login Khusus Admin</span>
               </button>
+
+              <button type="button" class="btn btn-subtle btn-lg" onclick="App.openPwaInstallModal()">
+                <span>Pasang Aplikasi (PWA HP)</span>
+              </button>
+            </div>
+
+            <div class="hero-trust-strip">
+              <div>
+                <div class="trust-metric-label">Materi Terstruktur</div>
+                <div class="trust-metric-value">Modul &amp; Video Bab</div>
+              </div>
+              <div>
+                <div class="trust-metric-label">Latihan Rutin</div>
+                <div class="trust-metric-value">Kuis Reset 00:00 WIB</div>
+              </div>
+              <div>
+                <div class="trust-metric-label">Retensi Belajar</div>
+                <div class="trust-metric-value">Streak &amp; Peringkat</div>
+              </div>
             </div>
           </div>
 
@@ -431,19 +463,22 @@ const App = (() => {
 
     // Hitung peringkat user saat ini di Leaderboard Mingguan
     const sortedWeekly = getSortedLeaderboard('weekly', 'ALL');
-    const myRankIdx = sortedWeekly.findIndex((u) => u.id === user.id);
-    const myRank = myRankIdx >= 0 ? myRankIdx + 1 : 3;
+    const myRankIdx = sortedWeekly.findIndex((u) => u.id === user.id || (u.email && u.email === user.email));
+    const myRankLabel = myRankIdx >= 0 ? `Posisi #${myRankIdx + 1} →` : 'Lihat Peringkat →';
 
     const weekDays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+    const wibNow = getWibDateObj();
+    const todayDowMon0 = (wibNow.getDay() + 6) % 7; // Senin = 0 .. Minggu = 6
+    const activeStreakDays = Math.max(0, Number(user.current_streak || 0));
 
     return `
       <!-- Welcome Strip -->
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 22px;">
         <div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
-            <span class="badge badge-monochrome">KELAS ${escapeHtml(user.grade || 'XI')} AKL</span>
+            <span class="badge badge-monochrome">KELAS ${escapeHtml(user.grade || 'X')} AKL</span>
             ${user.is_competition_team ? '<span class="badge badge-amber">DELEGASI TIM LOMBA (LKS & OLIMPIADE)</span>' : '<span class="badge badge-emerald">SISWA REGULER</span>'}
-            <span class="badge badge-monochrome tabular-nums">NIS: ${escapeHtml(user.nis || '240118')}</span>
+            <span class="badge badge-monochrome tabular-nums">${user.nis ? `NIS: ${escapeHtml(user.nis)}` : 'NIS Belum Diisi'}</span>
           </div>
           <h1 style="font-size: 1.55rem;">Selamat Belajar, ${escapeHtml(user.full_name)}</h1>
         </div>
@@ -541,12 +576,15 @@ const App = (() => {
               </span>
             </div>
 
-            <!-- 7-Day Calendar Strip -->
+            <!-- 7-Day Calendar Strip (Berdasarkan Hari WIB & Streak Asli Database) -->
             <div class="streak-week-grid" style="margin-bottom: 16px;">
               ${weekDays
                 .map((day, idx) => {
-                  const isToday = idx === 5; // Sabtu 14 Nov 2026
-                  const isDone = idx < 5 || (isToday && quizDoneToday);
+                  const isToday = idx === todayDowMon0;
+                  const daysAgo = todayDowMon0 - idx;
+                  const isDone = isToday
+                    ? quizDoneToday
+                    : daysAgo > 0 && activeStreakDays >= (quizDoneToday ? daysAgo + 1 : daysAgo);
                   return `
                     <div class="streak-day-cell ${isDone ? 'done' : ''} ${isToday ? 'today' : ''}">
                       <div>${day}</div>
@@ -562,13 +600,13 @@ const App = (() => {
             <div style="background: var(--bg-subtle); padding: 10px 12px; border-radius: 10px;">
               <div style="font-size: 0.74rem; color: var(--text-secondary);">Total Akumulasi XP</div>
               <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.2rem; font-weight: 800; color: var(--accent-amber);">
-                ${formatNum(user.total_xp)} XP
+                ${formatNum(user.total_xp || 0)} XP
               </div>
             </div>
             <div style="background: var(--bg-subtle); padding: 10px 12px; border-radius: 10px; cursor: pointer;" onclick="App.navigate('peringkat')">
               <div style="font-size: 0.74rem; color: var(--text-secondary);">Peringkat Mingguan</div>
               <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.2rem; font-weight: 800;">
-                Posisi #${myRank} →
+                ${myRankLabel}
               </div>
             </div>
           </div>
@@ -2949,7 +2987,7 @@ const App = (() => {
         current_streak: Number(existingDbStudent.current_streak || 0),
         longest_streak: Number(existingDbStudent.longest_streak || 0),
         streak_freezes: Number(existingDbStudent.streak_freezes || 0),
-        avg_duration_sec: Number(existingDbStudent.avg_duration_sec || 420),
+        avg_duration_sec: Number(existingDbStudent.avg_duration_sec || 0),
         is_onboarded: true,
         badge_label: 'Akun Google Siswa Terautentikasi'
       };

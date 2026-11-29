@@ -412,6 +412,26 @@ img {
   margin-bottom: 2px;
 }
 
+/* Auth Gate (Guest / Unauthenticated State — Task 1 P0) */
+body.is-guest .desktop-sidebar,
+body.is-guest .mobile-bottom-nav,
+body.is-guest #header-streak-pill,
+body.is-guest #header-xp-pill {
+  display: none !important;
+}
+
+body.is-guest .mobile-brand-header {
+  display: flex;
+}
+
+body.is-guest .header-context-title {
+  display: none;
+}
+
+body.is-guest .page-container {
+  padding-bottom: 48px;
+}
+
 /* Main Content Area */
 .main-viewport {
   flex: 1;
