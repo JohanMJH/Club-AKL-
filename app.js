@@ -14,9 +14,20 @@ const App = (() => {
     currentUser: null, // Wajib login via Google OAuth 2.0 (Jalur Siswa atau Jalur Admin)
     selectedTrack: 'kelas_xi', // 'kelas_x' | 'kelas_xi' | 'kelas_xii' | 'lomba'
     activeStudyModuleId: 'mod-xi-01',
-    studyModeTab: 'video', // 'video' | 'pdf'
+    studyModeTab: 'baca', // 'baca' (utama mobile-first) | 'video' (YouTube lazy)
     activeVideoChapterIdx: 0,
     completedModuleIds: [],
+    quizMode: 'daily', // 'daily' | 'topic'
+    topicPractice: {
+      topicId: null,
+      topicTitle: '',
+      track: '',
+      isLoading: false,
+      status: 'idle', // 'idle' | 'in_progress' | 'submitted'
+      questions: [],
+      answers: {},
+      result: null
+    },
     // Daily Quiz State (FR-QUIZ-01 s.d. FR-QUIZ-05)
     quizSession: {
       status: 'idle', // 'idle' | 'in_progress' | 'submitted'
@@ -335,6 +346,9 @@ const App = (() => {
       return;
     }
 
+    if (view === 'kuis') {
+      state.quizMode = 'daily';
+    }
     state.currentView = view;
     updateBrowserUrlForView(view, false);
     saveState();
@@ -780,28 +794,179 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // 3. MODUL MATERI BELAJAR VIEW (PRD BAB 3.2: 4 JALUR, PDF VIEWER/DOWNLOAD, VIDEO CHAPTERS)
+  // 3. MODUL MATERI BELAJAR MOBILE-FIRST (MARKDOWN + TABEL OVERFLOW-X + VIDEO LAZY + JEMBATAN KUIS)
   // ==========================================================================
+  function extractSafeYouTubeId(rawInput) {
+    const val = String(rawInput || '').trim();
+    if (!val || /\.mp4($|\?)/i.test(val)) return null;
+    if (/^[a-zA-Z0-9_-]{11}$/.test(val)) return val;
+    try {
+      const u = new URL(val);
+      if (u.hostname.includes('youtu.be')) {
+        const seg = u.pathname.split('/').filter(Boolean)[0] || '';
+        return /^[a-zA-Z0-9_-]{11}$/.test(seg) ? seg : null;
+      }
+      if (u.hostname.includes('youtube.com') || u.hostname.includes('youtube-nocookie.com')) {
+        const vParam = u.searchParams.get('v');
+        if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+        const parts = u.pathname.split('/').filter(Boolean);
+        const embedIdx = parts.findIndex((p) => p === 'embed' || p === 'shorts' || p === 'live');
+        if (embedIdx >= 0 && parts[embedIdx + 1] && /^[a-zA-Z0-9_-]{11}$/.test(parts[embedIdx + 1])) {
+          return parts[embedIdx + 1];
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function formatInlineMarkdownSafe(text) {
+    return escapeHtml(text)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>');
+  }
+
+  function isAccountingNumericCell(cellText, colIdx, headerText = '') {
+    const t = String(cellText || '').trim();
+    if (/debit|kredit|saldo|nominal|\(rp\)|rupiah/i.test(headerText)) return true;
+    return colIdx > 0 && /^(Rp\s*)?[0-9(\-—][0-9.,)\s—\-]*$/.test(t);
+  }
+
+  function renderSafeAccountingMarkdown(mdText) {
+    if (!mdText || !String(mdText).trim()) return '';
+    const lines = String(mdText).replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      // Fenced code / formula block
+      if (trimmed.startsWith('```')) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.push(escapeHtml(lines[i]));
+          i++;
+        }
+        i++;
+        out.push(
+          `<pre style="background: var(--bg-subtle); border-left: 3px solid var(--text-primary); padding: 10px 12px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; margin-bottom: 12px;">${codeLines.join('\n')}</pre>`
+        );
+        continue;
+      }
+
+      // Markdown Pipe Table -> dibungkus overflow-x-auto + tabular-nums rata kanan
+      if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length && /^\|\s*[-:]+/.test(lines[i + 1].trim())) {
+        const headers = trimmed
+          .slice(1, -1)
+          .split('|')
+          .map((h) => h.trim());
+        i += 2; // lewati baris pemisah |---|---|
+        const bodyRows = [];
+        while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+          bodyRows.push(
+            lines[i]
+              .trim()
+              .slice(1, -1)
+              .split('|')
+              .map((c) => c.trim())
+          );
+          i++;
+        }
+        out.push(`
+          <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal dan Laporan Akuntansi">
+            <table class="journal-table tabular-nums">
+              <thead>
+                <tr>
+                  ${headers.map((h, hIdx) => `<th class="${/debit|kredit|saldo|nominal|\(rp\)/i.test(h) ? 'num-col' : ''}">${formatInlineMarkdownSafe(h)}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${bodyRows
+                  .map(
+                    (row) => `
+                  <tr>
+                    ${headers
+                      .map((h, cIdx) => {
+                        const val = row[cIdx] ?? '';
+                        const isNum = isAccountingNumericCell(val, cIdx, h);
+                        return `<td class="${isNum ? 'num-col tabular-nums' : ''}">${formatInlineMarkdownSafe(val)}</td>`;
+                      })
+                      .join('')}
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `);
+        continue;
+      }
+
+      if (trimmed.startsWith('### ')) {
+        out.push(`<h4 style="font-size: 0.96rem;">${formatInlineMarkdownSafe(trimmed.slice(4))}</h4>`);
+        i++;
+        continue;
+      }
+      if (trimmed.startsWith('## ') || trimmed.startsWith('# ')) {
+        const hText = trimmed.replace(/^#{1,2}\s+/, '');
+        out.push(`<h3 style="font-size: 1.06rem;">${formatInlineMarkdownSafe(hText)}</h3>`);
+        i++;
+        continue;
+      }
+
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+          items.push(`<li>${formatInlineMarkdownSafe(lines[i].trim().replace(/^[-*•]\s+/, ''))}</li>`);
+          i++;
+        }
+        out.push(`<ul>${items.join('')}</ul>`);
+        continue;
+      }
+
+      out.push(`<p>${formatInlineMarkdownSafe(trimmed)}</p>`);
+      i++;
+    }
+
+    return out.join('\n');
+  }
+
   function renderMateriView() {
     const modules = window.CLUB_AKL_DATA.learningModules.filter((m) => m.track === state.selectedTrack);
     const activeModule =
       window.CLUB_AKL_DATA.learningModules.find((m) => m.id === state.activeStudyModuleId) || modules[0];
+    if (!activeModule) return '<div class="card">Belum ada modul tersedia pada jalur ini.</div>';
+
     const isActiveCompleted = state.completedModuleIds.includes(activeModule.id);
-    const activeChapter = activeModule.video_chapters[state.activeVideoChapterIdx] || activeModule.video_chapters[0];
+    const chapters = Array.isArray(activeModule.video_chapters) && activeModule.video_chapters.length
+      ? activeModule.video_chapters
+      : [{ time: '00:00', seconds: 0, title: activeModule.title, summary: activeModule.description }];
+    const activeChapter = chapters[state.activeVideoChapterIdx] || chapters[0];
+    const currentTab = state.studyModeTab === 'video' ? 'video' : 'baca';
+    const safeYtId = extractSafeYouTubeId(activeModule.youtube_url || activeModule.youtube_video_id);
+    const topicId = activeModule.topic_id || activeModule.id;
 
     return `
-      <!-- Info Banner Keputusan Desain Konten (PRD BAB 3.2) -->
+      <!-- Info Banner Keputusan Desain Konten Mobile-First (Task 4 P1) -->
       <div class="card" style="margin-bottom: 20px; padding: 16px 20px; background: var(--bg-subtle); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
         <div>
-          <div style="font-weight: 800; font-size: 0.92rem;">Fokus Modul PDF Siap Unduh &amp; Video Pembahasan Ber-Chapter</div>
+          <div style="font-weight: 800; font-size: 0.92rem;">Materi Akuntansi Mobile-First, Video Adaptif &amp; Latihan Terhubung</div>
           <div style="font-size: 0.8rem; color: var(--text-secondary);">
-            Baca atau unduh Modul PDF tabel akuntansi, lompat ke menit konsep spesifik lewat <em>Chapter Timestamps</em>, lalu klaim <strong>+20 XP</strong> per bab.
+            Baca ringkasan konsep dan tabel jurnal langsung di aplikasi tanpa perlu zoom PDF, hemat kuota dengan video <em>lazy-load</em>, lalu langsung uji pemahaman di latihan topik terkait.
           </div>
         </div>
         <span class="badge badge-emerald tabular-nums">${state.completedModuleIds.length}/${window.CLUB_AKL_DATA.learningModules.length} Modul Selesai</span>
       </div>
 
-      <!-- Jalur Kurikulum Tabs (FR-MAT-01) -->
+      <!-- Jalur Kurikulum Tabs -->
       <div class="track-tabs-bar" role="tablist" aria-label="Pilih Jalur Kurikulum Akuntansi">
         <button type="button" class="track-tab-btn ${state.selectedTrack === 'kelas_x' ? 'active' : ''}" onclick="App.selectMateriTrack('kelas_x')">
           Kelas X (Dasar Akuntansi &amp; Jasa)
@@ -817,12 +982,13 @@ const App = (() => {
         </button>
       </div>
 
-      <!-- Module Cards Grid (FR-MAT-02) -->
+      <!-- Module Cards Grid -->
       <div class="modules-grid" style="margin-bottom: 28px;">
         ${modules
           .map((mod) => {
             const isDone = state.completedModuleIds.includes(mod.id);
             const isSelected = mod.id === activeModule.id;
+            const modTopicId = mod.topic_id || mod.id;
             return `
               <article class="module-card ${isDone ? 'completed' : ''}" style="${isSelected ? 'border: 2px solid var(--text-primary);' : ''}">
                 <div>
@@ -837,28 +1003,24 @@ const App = (() => {
                   <p style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 12px;">
                     ${escapeHtml(mod.description)}
                   </p>
-
-                  <div style="font-size: 0.76rem; color: var(--text-secondary); font-family: var(--font-mono); background: var(--bg-subtle); padding: 6px 10px; border-radius: 6px; margin-bottom: 12px;">
-                    ${escapeHtml(mod.pdf_filename)} (${formatNum(mod.pdf_size_kb)} KB) • ${mod.video_chapters.length} Video Chapters
-                  </div>
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 8px;">
                   <div class="module-actions-grid">
-                    <button type="button" class="btn ${isSelected && state.studyModeTab === 'pdf' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.openModuleWorkspace('${mod.id}', 'pdf')">
-                      Baca PDF
+                    <button type="button" class="btn ${isSelected && currentTab === 'baca' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.openModuleWorkspace('${mod.id}', 'baca')">
+                      Baca Materi
                     </button>
-                    <button type="button" class="btn ${isSelected && state.studyModeTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.openModuleWorkspace('${mod.id}', 'video')">
+                    <button type="button" class="btn ${isSelected && currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.openModuleWorkspace('${mod.id}', 'video')">
                       Video Pembahasan
                     </button>
                   </div>
 
                   <div class="module-actions-grid">
                     <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${mod.id}')">
-                      Unduh PDF
+                      Unduh PDF / Cetak
                     </button>
-                    <button type="button" class="btn ${isDone ? 'btn-subtle' : 'btn-emerald'} btn-sm" onclick="App.claimModuleCompletion('${mod.id}')">
-                      ${isDone ? '✓ XP Diklaim' : 'Tandai Selesai (+20 XP)'}
+                    <button type="button" class="btn btn-emerald btn-sm" onclick="App.startTopicPracticeQuiz('${modTopicId}', '${escapeHtml(mod.title)}', '${mod.track}')">
+                      Latihan Topik →
                     </button>
                   </div>
                 </div>
@@ -868,7 +1030,7 @@ const App = (() => {
           .join('')}
       </div>
 
-      <!-- Desktop Side-by-Side Study Workspace (PRD BAB 4.2 >= 1024px: PDF/Video di kiri, Chapter & Catatan di kanan) -->
+      <!-- Study Workspace (Bacaan Responsif Utama + Video Lazy-Load + Jembatan Latihan Soal) -->
       <section id="study-workspace-anchor" class="card" style="border: 2px solid var(--text-primary);">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--border-color);">
           <div>
@@ -882,76 +1044,73 @@ const App = (() => {
           </div>
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn ${state.studyModeTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('video')">
-              Pemutar Video &amp; Chapter
+            <button type="button" class="btn ${currentTab === 'baca' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('baca')">
+              Baca Ringkasan &amp; Tabel Jurnal
             </button>
-            <button type="button" class="btn ${state.studyModeTab === 'pdf' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('pdf')">
-              In-App PDF Reader
+            <button type="button" class="btn ${currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('video')">
+              Video Pembahasan (Hemat Kuota)
             </button>
             <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${activeModule.id}')">
-              Unduh ${escapeHtml(activeModule.pdf_filename)}
+              Unduh PDF / Cetak
             </button>
           </div>
         </div>
 
         <div class="study-workspace-grid">
-          <!-- Sisi Kiri: Video Player atau In-App PDF Viewer -->
+          <!-- Sisi Kiri: Tampilan Baca Utama Mobile-First ATAU Embed YouTube Privacy-Enhanced Lazy-Load -->
           <div>
             ${
-              state.studyModeTab === 'video'
+              currentTab === 'video'
                 ? `
-                  <div class="video-player-frame" style="background: #0B0B0C; color: #F4F4F5; display: flex; flex-direction: column; justify-content: space-between; padding: 22px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-                      <span class="badge badge-emerald">▶ YOUTUBE UNLISTED EMBED • HD ADAPTIVE</span>
-                      <span class="tabular-nums" style="font-family: var(--font-mono); font-size: 0.8rem; color: #A1A1AA;">
-                        Timestamp Aktif: ${activeChapter.time} / ${activeModule.duration_minutes}:00
-                      </span>
+                  ${
+                    safeYtId
+                      ? `
+                        <div class="aspect-video">
+                          <iframe
+                            src="https://www.youtube-nocookie.com/embed/${safeYtId}?start=${Number(activeChapter.seconds || 0)}&rel=0"
+                            title="${escapeHtml(activeModule.title)}"
+                            loading="lazy"
+                            referrerpolicy="strict-origin-when-cross-origin"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowfullscreen
+                          ></iframe>
+                        </div>
+                      `
+                      : `
+                        <div class="card" style="background: var(--bg-subtle);">
+                          <p style="font-size: 0.88rem; color: var(--text-secondary);">Video YouTube Unlisted belum disematkan untuk modul ini.</p>
+                        </div>
+                      `
+                  }
+                  <div style="margin-top: 12px; padding: 14px 16px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+                      <span class="badge badge-emerald tabular-nums">Chapter Aktif: ${escapeHtml(activeChapter.time)}</span>
+                      <button type="button" class="btn btn-subtle btn-sm" onclick="App.setStudyModeTab('baca')">Buka Ringkasan &amp; Tabel Jurnal →</button>
                     </div>
-
-                    <div style="my: auto; padding: 18px 0;">
-                      <div style="font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; color: #10B981; font-weight: 700; margin-bottom: 6px;">
-                        CHAPTER #${state.activeVideoChapterIdx + 1} (${activeChapter.time}) — PENJELASAN KONSEP
-                      </div>
-                      <h3 style="font-size: 1.25rem; color: #FFFFFF; margin-bottom: 10px;">
-                        ${escapeHtml(activeChapter.title)}
-                      </h3>
-                      <p style="font-size: 0.92rem; color: #D4D4D8; line-height: 1.6; background: rgba(255,255,255,0.06); padding: 14px; border-radius: 10px; border-left: 3px solid #10B981;">
-                        ${escapeHtml(activeChapter.summary)}
-                      </p>
-                    </div>
-
-                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid #27272A;">
-                      <div style="font-size: 0.78rem; color: #A1A1AA;">
-                        Video ID: <code>${activeModule.youtube_video_id}</code> (Privacy-Enhanced Mode)
-                      </div>
-                      <div style="display: flex; gap: 8px;">
-                        <button type="button" class="btn btn-sm" style="background: #27272A; color: #FFF;" onclick="App.setStudyModeTab('pdf')">
-                          Lihat Tabel Jurnal di Modul PDF →
-                        </button>
-                      </div>
-                    </div>
+                    <div style="font-weight: 800; font-size: 0.96rem; margin-top: 6px;">${escapeHtml(activeChapter.title)}</div>
+                    <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 4px;">${escapeHtml(activeChapter.summary)}</p>
                   </div>
                 `
                 : renderInAppPdfViewer(activeModule)
             }
           </div>
 
-          <!-- Sisi Kanan: Chapter Timestamps (FR-MAT-03) & Klaim Progres XP (FR-MAT-04) -->
+          <!-- Sisi Kanan: Chapter Timestamps & Klaim Progres XP -->
           <div style="display: flex; flex-direction: column; gap: 16px;">
             <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
               <div style="font-weight: 800; font-size: 0.92rem; margin-bottom: 4px;">
-                Daftar Penanda Waktu (Chapter Timestamps)
+                Daftar Penanda Waktu Video (Chapter Timestamps)
               </div>
               <p style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 12px;">
-                Klik bagian bab di bawah untuk melompat langsung ke penjelasan konsep yang Anda butuhkan:
+                Ketuk bagian bab untuk membuka pemutar video tepat pada menit pembahasan konsep terkait:
               </p>
 
               <div class="chapter-list">
-                ${activeModule.video_chapters
+                ${chapters
                   .map(
                     (ch, idx) => `
-                  <button type="button" class="chapter-item-btn ${idx === state.activeVideoChapterIdx ? 'active' : ''}" onclick="App.jumpToVideoChapter(${idx})">
-                    <span class="chapter-timestamp-pill tabular-nums">${ch.time}</span>
+                  <button type="button" class="chapter-item-btn ${idx === state.activeVideoChapterIdx && currentTab === 'video' ? 'active' : ''}" onclick="App.jumpToVideoChapter(${idx})">
+                    <span class="chapter-timestamp-pill tabular-nums">${escapeHtml(ch.time)}</span>
                     <div>
                       <div style="font-weight: 700; font-size: 0.86rem; margin-bottom: 2px;">${escapeHtml(ch.title)}</div>
                       <div style="font-size: 0.76rem; color: var(--text-secondary);">${escapeHtml(ch.summary)}</div>
@@ -963,14 +1122,14 @@ const App = (() => {
               </div>
             </div>
 
-            <!-- Box Klaim +20 XP (FR-MAT-04) -->
+            <!-- Box Klaim +20 XP -->
             <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                 <span style="font-weight: 800; font-size: 0.9rem;">Pelacakan Progres &amp; Reward XP</span>
-                <span class="badge badge-amber tabular-nums">+${activeModule.xp_reward} XP</span>
+                <span class="badge badge-amber tabular-nums">+${activeModule.xp_reward || 20} XP</span>
               </div>
               <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 12px;">
-                Setelah membaca/mengunduh Modul PDF dan menyimak poin penting video pembahasan, tandai selesai untuk mencatat progres kurikulum.
+                Setelah selesai mempelajari ringkasan tabel akuntansi di atas, tandai selesai untuk mengklaim progres ke server.
               </p>
               <button type="button" class="btn ${isActiveCompleted ? 'btn-subtle' : 'btn-emerald'}" style="width: 100%;" onclick="App.claimModuleCompletion('${activeModule.id}')">
                 ${isActiveCompleted ? '✓ Modul Sudah Ditandai Selesai (+20 XP Diklaim)' : 'Tandai Selesai Belajar & Klaim +20 XP'}
@@ -978,96 +1137,127 @@ const App = (() => {
             </div>
           </div>
         </div>
+
+        <!-- Jembatan Langsung Materi -> Latihan Soal Topik Terkait (SKILL1 item 4) -->
+        <div class="topic-quiz-bridge-cta">
+          <div>
+            <div style="font-weight: 800; font-size: 0.98rem;">Sudah Paham Konsep &amp; Pencatatan Jurnal Bab Ini?</div>
+            <div style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
+              Langsung uji pemahaman Anda dengan mengerjakan soal latihan yang difilter khusus untuk topik <strong>${escapeHtml(activeModule.title)}</strong>.
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-lg" onclick="App.startTopicPracticeQuiz('${topicId}', '${escapeHtml(activeModule.title)}', '${activeModule.track}')">
+            Latihan Soal Topik Ini →
+          </button>
+        </div>
       </section>
     `;
   }
 
   function renderInAppPdfViewer(mod) {
     const pdf = mod.pdf_content;
+    const hasCustomMarkdown = Boolean(mod.content_markdown && String(mod.content_markdown).trim());
+
     return `
-      <div class="pdf-reader-sheet">
+      <div class="markdown-reader-sheet">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid var(--text-primary); padding-bottom: 14px; margin-bottom: 18px;">
           <div>
             <div style="font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; color: var(--accent-emerald);">
-              ${escapeHtml(pdf.subtitle)}
+              ${escapeHtml(pdf?.subtitle || mod.track_label || 'MODUL RINGKASAN MATERI AKUNTANSI')}
             </div>
             <h3 style="font-size: 1.15rem; margin-top: 3px;">${escapeHtml(mod.title)}</h3>
-            <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">${escapeHtml(pdf.competency)}</div>
+            ${pdf?.competency ? `<div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">${escapeHtml(pdf.competency)}</div>` : ''}
           </div>
-          <span class="badge badge-monochrome tabular-nums">PDF • ${formatNum(mod.pdf_size_kb)} KB</span>
+          <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${mod.id}')">
+            Unduh PDF (${formatNum(mod.pdf_size_kb || 1240)} KB)
+          </button>
         </div>
 
-        ${pdf.sections
-          .map(
-            (sec) => `
-          <div style="margin-bottom: 16px;">
-            <h4 style="font-size: 0.95rem; margin-bottom: 6px;">${escapeHtml(sec.heading)}</h4>
-            <p style="font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 8px;">${escapeHtml(sec.body)}</p>
-            ${
-              sec.formula
-                ? `<pre style="background: var(--bg-subtle); border-left: 3px solid var(--text-primary); padding: 10px 12px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap;">${escapeHtml(sec.formula)}</pre>`
-                : ''
-            }
-          </div>
-        `
-          )
-          .join('')}
-
-        <div style="font-weight: 800; font-size: 0.88rem; margin-top: 14px; margin-bottom: 6px;">
-          ${escapeHtml(pdf.ledger_title)}
-        </div>
-        <div class="accounting-table-wrap">
-          <table class="journal-table tabular-nums">
-            <thead>
-              <tr>
-                ${pdf.ledger_headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}
-              </tr>
-            </thead>
-            <tbody>
-              ${pdf.ledger_rows
-                .map(
-                  (row) => `
-                <tr>
-                  ${row
-                    .map((cell, cIdx) => {
-                      const isNumeric = /^[0-9(\-—]/.test(String(cell).trim()) && cIdx > 0;
-                      return `<td class="${isNumeric ? 'num-col' : ''}" style="white-space: pre-line;">${escapeHtml(cell)}</td>`;
-                    })
-                    .join('')}
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>
+        ${hasCustomMarkdown ? renderSafeAccountingMarkdown(mod.content_markdown) : ''}
 
         ${
-          pdf.case_study
+          !hasCustomMarkdown && pdf
             ? `
-          <div style="font-weight: 800; font-size: 0.88rem; margin-top: 18px; margin-bottom: 6px;">
-            ${escapeHtml(pdf.case_study.title)}
-          </div>
-          <div class="accounting-table-wrap">
-            <table class="journal-table tabular-nums">
-              <thead>
-                <tr>
-                  ${pdf.case_study.table_headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}
-                </tr>
-              </thead>
-              <tbody>
-                ${pdf.case_study.table_rows
-                  .map(
-                    (r) => `
+          ${(pdf.sections || [])
+            .map(
+              (sec) => `
+            <div style="margin-bottom: 16px;">
+              <h4 style="font-size: 0.95rem; margin-bottom: 6px;">${escapeHtml(sec.heading)}</h4>
+              <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 8px;">${escapeHtml(sec.body)}</p>
+              ${
+                sec.formula
+                  ? `<pre style="background: var(--bg-subtle); border-left: 3px solid var(--text-primary); padding: 10px 12px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap;">${escapeHtml(sec.formula)}</pre>`
+                  : ''
+              }
+            </div>
+          `
+            )
+            .join('')}
+
+          ${
+            pdf.ledger_headers
+              ? `
+            <div style="font-weight: 800; font-size: 0.88rem; margin-top: 14px; margin-bottom: 6px;">
+              ${escapeHtml(pdf.ledger_title)}
+            </div>
+            <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="${escapeHtml(pdf.ledger_title)}">
+              <table class="journal-table tabular-nums">
+                <thead>
                   <tr>
-                    ${r.map((c, idx) => `<td class="${idx >= 1 && idx <= 5 ? 'num-col' : ''}">${escapeHtml(c)}</td>`).join('')}
+                    ${pdf.ledger_headers.map((h) => `<th class="${/debit|kredit|saldo|nominal|\(rp\)/i.test(h) ? 'num-col' : ''}">${escapeHtml(h)}</th>`).join('')}
                   </tr>
-                `
-                  )
-                  .join('')}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  ${pdf.ledger_rows
+                    .map(
+                      (row) => `
+                    <tr>
+                      ${row
+                        .map((cell, cIdx) => {
+                          const isNumeric = isAccountingNumericCell(cell, cIdx, pdf.ledger_headers[cIdx] || '');
+                          return `<td class="${isNumeric ? 'num-col tabular-nums' : ''}" style="white-space: pre-line;">${escapeHtml(cell)}</td>`;
+                        })
+                        .join('')}
+                    </tr>
+                  `
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          `
+              : ''
+          }
+
+          ${
+            pdf.case_study
+              ? `
+            <div style="font-weight: 800; font-size: 0.88rem; margin-top: 18px; margin-bottom: 6px;">
+              ${escapeHtml(pdf.case_study.title)}
+            </div>
+            <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="${escapeHtml(pdf.case_study.title)}">
+              <table class="journal-table tabular-nums">
+                <thead>
+                  <tr>
+                    ${pdf.case_study.table_headers.map((h, idx) => `<th class="${idx >= 1 && idx <= 5 ? 'num-col' : ''}">${escapeHtml(h)}</th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${pdf.case_study.table_rows
+                    .map(
+                      (r) => `
+                    <tr>
+                      ${r.map((c, idx) => `<td class="${idx >= 1 && idx <= 5 ? 'num-col tabular-nums' : ''}">${escapeHtml(c)}</td>`).join('')}
+                    </tr>
+                  `
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          `
+              : ''
+          }
         `
             : ''
         }
@@ -1455,7 +1645,236 @@ const App = (() => {
     }
   }
 
+  async function startTopicPracticeQuiz(topicId, topicTitle = '', track = '') {
+    if (!state.currentUser || !supabaseClient) {
+      openGoogleLoginModal('Silakan login menggunakan akun Google untuk berlatih soal topik ini.', 'student');
+      return;
+    }
+
+    state.quizMode = 'topic';
+    state.topicPractice = {
+      topicId,
+      topicTitle: topicTitle || 'Latihan Topik Materi',
+      track: track || state.selectedTrack,
+      isLoading: true,
+      status: 'in_progress',
+      questions: [],
+      answers: {},
+      result: null
+    };
+    state.currentView = 'kuis';
+    updateBrowserUrlForView('kuis', false);
+    renderAll();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    try {
+      const { data, error } = await supabaseClient.rpc('get_topic_practice_questions', {
+        p_topic_id: topicId,
+        p_track: track || state.selectedTrack
+      });
+
+      state.topicPractice.isLoading = false;
+      if (error || !Array.isArray(data) || data.length === 0) {
+        state.topicPractice.questions = [];
+        renderAll();
+        showToast('Belum ada soal latihan pada topik ini.');
+        return;
+      }
+
+      state.topicPractice.questions = data;
+      renderAll();
+    } catch (e) {
+      state.topicPractice.isLoading = false;
+      renderAll();
+    }
+  }
+
+  function selectTopicPracticeOption(questionId, optKey) {
+    if (state.topicPractice.status !== 'in_progress') return;
+    state.topicPractice.answers[questionId] = optKey;
+    renderAll();
+  }
+
+  async function submitTopicPracticeQuiz() {
+    if (!supabaseClient || !state.topicPractice.questions.length) return;
+    const ids = state.topicPractice.questions.map((q) => String(q.id));
+    state.topicPractice.isLoading = true;
+    renderAll();
+
+    try {
+      const { data, error } = await supabaseClient.rpc('submit_topic_practice', {
+        p_question_ids: ids,
+        p_answers: state.topicPractice.answers
+      });
+      state.topicPractice.isLoading = false;
+      if (error || !data) {
+        renderAll();
+        showToast('Gagal memeriksa jawaban latihan topik di server.');
+        return;
+      }
+
+      state.topicPractice.status = 'submitted';
+      state.topicPractice.result = data;
+      if (Array.isArray(data.reviewQuestions) && data.reviewQuestions.length) {
+        state.topicPractice.questions = data.reviewQuestions;
+      }
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(`Latihan Topik Selesai: Skor ${data.score}/100 (${data.correctCount}/${data.totalQuestions} benar).`);
+    } catch (e) {
+      state.topicPractice.isLoading = false;
+      renderAll();
+    }
+  }
+
+  function exitTopicPracticeMode() {
+    state.quizMode = 'daily';
+    saveState();
+    renderAll();
+  }
+
+  function renderTopicPracticeQuizView() {
+    const tp = state.topicPractice;
+    if (tp.isLoading) {
+      return `
+        <div class="card" style="padding: 24px;">
+          <div class="skeleton-line" style="width: 45%; height: 22px; margin-bottom: 12px;"></div>
+          <div class="skeleton-line" style="width: 80%; height: 28px; margin-bottom: 16px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 56px; margin-bottom: 10px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 56px;"></div>
+        </div>
+      `;
+    }
+
+    const isSubmitted = tp.status === 'submitted' && tp.result;
+
+    return `
+      <div class="card" style="margin-bottom: 20px; border: 2px solid var(--text-primary);">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+              <span class="badge badge-emerald">LATIHAN MANDIRI TERFILTER PER TOPIK</span>
+              <span class="badge badge-monochrome tabular-nums">ID Topik: ${escapeHtml(tp.topicId || '-')}</span>
+            </div>
+            <h1 style="font-size: 1.35rem;">${escapeHtml(tp.topicTitle)}</h1>
+            <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
+              Jembatan latihan konsep ke praktik penjurnalan. Soal diambil dari server tanpa membocorkan kunci jawaban sebelum dikumpulkan.
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">← Kembali ke Materi</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.exitTopicPracticeMode()">Buka Kuis Harian 00:00 WIB →</button>
+          </div>
+        </div>
+
+        ${
+          isSubmitted
+            ? `
+          <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color); display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+            <span class="badge badge-emerald tabular-nums" style="font-size: 0.86rem; padding: 6px 12px;">
+              Skor Latihan Topik: ${tp.result.score}/100 (${tp.result.correctCount}/${tp.result.totalQuestions} Benar)
+            </span>
+            <span style="font-size: 0.82rem; color: var(--text-secondary);">Pelajari pembahasan langkah demi langkah di bawah ini, lalu lanjutkan ke Kuis Harian resmi!</span>
+          </div>
+        `
+            : ''
+        }
+      </div>
+
+      ${tp.questions
+        .map((q, idx) => {
+          const sel = tp.answers[q.id];
+          const isOk = isSubmitted && sel === q.correct_option;
+          return `
+            <div class="card" style="margin-bottom: 16px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+                <span class="badge badge-monochrome tabular-nums">LATIHAN NO. ${idx + 1}</span>
+                <span class="badge badge-monochrome">${escapeHtml(q.topic_tag)}</span>
+              </div>
+
+              <div style="font-size: 0.98rem; font-weight: 500; line-height: 1.65; margin-bottom: 12px;">
+                ${escapeHtml(q.question_text)}
+              </div>
+
+              ${
+                q.table_data
+                  ? `
+                <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="${escapeHtml(q.table_data.title || 'Tabel Soal')}">
+                  <table class="journal-table tabular-nums">
+                    <thead>
+                      <tr>${q.table_data.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>
+                    </thead>
+                    <tbody>
+                      ${q.table_data.rows
+                        .map(
+                          (r) =>
+                            `<tr>${r
+                              .map((c, cIdx) => `<td class="${isAccountingNumericCell(c, cIdx, q.table_data.headers[cIdx] || '') ? 'num-col tabular-nums' : ''}">${escapeHtml(c)}</td>`)
+                              .join('')}</tr>`
+                        )
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `
+                  : ''
+              }
+
+              <div class="mcq-options-list">
+                ${['A', 'B', 'C', 'D', 'E']
+                  .map((optKey) => {
+                    const optText = q.options?.[optKey];
+                    if (!optText) return '';
+                    const isSelected = sel === optKey;
+                    const isKey = isSubmitted && optKey === q.correct_option;
+                    const isWrongChoice = isSubmitted && isSelected && !isOk;
+                    return `
+                      <button
+                        type="button"
+                        class="mcq-option-btn ${!isSubmitted && isSelected ? 'selected' : ''} ${isKey ? 'review-correct' : ''} ${isWrongChoice ? 'review-wrong' : ''}"
+                        ${isSubmitted ? 'disabled style="cursor:default;"' : `onclick="App.selectTopicPracticeOption('${q.id}', '${optKey}')"`}
+                      >
+                        <span class="mcq-option-key">${optKey}</span>
+                        <span class="tabular-nums" style="font-size: 0.92rem;">${escapeHtml(optText)}</span>
+                      </button>
+                    `;
+                  })
+                  .join('')}
+              </div>
+
+              ${
+                isSubmitted && q.explanation_text
+                  ? `
+                <div class="zenius-explanation-card">
+                  <div style="font-weight: 800; font-size: 0.9rem; color: var(--accent-emerald); margin-bottom: 6px;">Pembahasan Konsep &amp; Jurnal:</div>
+                  <div style="font-size: 0.88rem; white-space: pre-line; line-height: 1.65;">${escapeHtml(q.explanation_text)}</div>
+                </div>
+              `
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('')}
+
+      ${
+        !isSubmitted && tp.questions.length > 0
+          ? `
+        <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+          <button type="button" class="btn btn-emerald btn-lg" onclick="App.submitTopicPracticeQuiz()">
+            Periksa Jawaban &amp; Buka Pembahasan Jurnal →
+          </button>
+        </div>
+      `
+          : ''
+      }
+    `;
+  }
+
   function renderDailyQuizView() {
+    if (state.quizMode === 'topic') {
+      return renderTopicPracticeQuizView();
+    }
     const pkg = window.CLUB_AKL_DATA.dailyQuizPackage;
     const questions = getActiveQuizQuestions();
 
@@ -1594,7 +2013,7 @@ const App = (() => {
                     <div style="font-size: 0.8rem; font-weight: 800; margin-bottom: 6px; color: var(--text-secondary);">
                       ${escapeHtml(q.table_data.title)}
                     </div>
-                    <div class="accounting-table-wrap">
+                    <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
                       <table class="journal-table tabular-nums">
                         <thead>
                           <tr>
@@ -2872,7 +3291,7 @@ const App = (() => {
           </button>
         </div>
 
-        <div class="accounting-table-wrap">
+        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
           <table class="journal-table tabular-nums">
             <thead>
               <tr>
@@ -2964,7 +3383,7 @@ const App = (() => {
           </button>
         </div>
 
-        <div class="accounting-table-wrap">
+        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
           <table class="journal-table tabular-nums">
             <thead>
               <tr>
@@ -3018,7 +3437,7 @@ const App = (() => {
           </button>
         </div>
 
-        <div class="accounting-table-wrap">
+        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
           <table class="journal-table">
             <thead>
               <tr>
@@ -3103,7 +3522,7 @@ const App = (() => {
       <!-- Spesifikasi API Endpoints (BAB 6.2) -->
       <div class="card" style="margin-bottom: 22px;">
         <h2 style="font-size: 1.2rem; margin-bottom: 12px;">Spesifikasi API Endpoints &amp; Server Actions Inti (BAB 6.2 PRD)</h2>
-        <div class="accounting-table-wrap">
+        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
           <table class="journal-table">
             <thead>
               <tr>
@@ -3159,6 +3578,7 @@ const App = (() => {
         supabaseClient.auth.getSession().then(async ({ data }) => {
           if (data && data.session && data.session.user) {
             await loadAuthoritativeUserProfile(data.session.user);
+            fetchModulesFromSupabase();
             fetchLeaderboardFromSupabase();
             fetchDailyQuizStateFromServer(false);
           } else if (state.currentUser) {
@@ -3181,6 +3601,58 @@ const App = (() => {
         });
       } catch (e) {}
     }
+  }
+
+  async function fetchModulesFromSupabase() {
+    if (!supabaseClient) return;
+    try {
+      const { data, error } = await supabaseClient
+        .from('learning_modules')
+        .select('*')
+        .eq('is_published', true)
+        .order('chapter_order', { ascending: true });
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const existingIds = new Set(window.CLUB_AKL_DATA.learningModules.map((m) => m.id));
+        data.forEach((row) => {
+          const mapped = {
+            id: row.id,
+            topic_id: row.topic_id || row.id,
+            track: row.track,
+            track_label: row.track_label || 'Modul Akuntansi',
+            chapter_order: row.chapter_order || 1,
+            title: row.title,
+            description: row.description,
+            duration_minutes: row.duration_minutes || 35,
+            pdf_filename: row.pdf_filename || row.pdf_url || 'Modul_AKL.pdf',
+            pdf_url: row.pdf_url || row.pdf_filename || '',
+            pdf_size_kb: row.pdf_size_kb || 1400,
+            youtube_video_id: extractSafeYouTubeId(row.youtube_url || row.youtube_video_id) || row.youtube_video_id,
+            youtube_url: row.youtube_url || '',
+            content_markdown: row.content_markdown || '',
+            video_title: row.title,
+            xp_reward: row.xp_reward || 20,
+            video_chapters: Array.isArray(row.video_chapters) ? row.video_chapters : [],
+            pdf_content: row.pdf_content || null
+          };
+          if (existingIds.has(row.id)) {
+            const idx = window.CLUB_AKL_DATA.learningModules.findIndex((m) => m.id === row.id);
+            if (idx >= 0) {
+              window.CLUB_AKL_DATA.learningModules[idx] = {
+                ...window.CLUB_AKL_DATA.learningModules[idx],
+                ...mapped,
+                pdf_content: mapped.pdf_content && Object.keys(mapped.pdf_content).length
+                  ? mapped.pdf_content
+                  : window.CLUB_AKL_DATA.learningModules[idx].pdf_content
+              };
+            }
+          } else {
+            window.CLUB_AKL_DATA.learningModules.push(mapped);
+          }
+        });
+        renderAll();
+      }
+    } catch (e) {}
   }
 
   async function fetchLeaderboardFromSupabase() {
@@ -3694,34 +4166,60 @@ Utang Dagang | — | 19.200.000</textarea>
     if (!root) return;
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
-        <div class="modal-panel" onclick="event.stopPropagation()">
-          <h3 style="font-size: 1.2rem; margin-bottom: 12px;">Tambah Modul PDF &amp; Video Pembahasan Baru</h3>
+        <div class="modal-panel modal-xl" style="max-width: 720px;" onclick="event.stopPropagation()">
+          <span class="badge badge-emerald" style="margin-bottom: 6px;">DUAL-FORMAT ACCOUNTING MODULE PARSER</span>
+          <h3 style="font-size: 1.2rem; margin-bottom: 12px;">Tambah Modul Materi (Markdown Responsif + PDF Sekunder + YouTube Unlisted)</h3>
           <form onsubmit="App.submitNewModuleForm(event)" style="display: flex; flex-direction: column; gap: 12px;">
-            <div>
-              <label class="form-label">Kategori Kurikulum:</label>
-              <select id="new-mod-track" class="form-select">
-                <option value="kelas_x">Kelas X • Dasar Akuntansi</option>
-                <option value="kelas_xi">Kelas XI • Akuntansi Dagang &amp; Pajak</option>
-                <option value="kelas_xii">Kelas XII • Manufaktur &amp; Pemerintah</option>
-                <option value="lomba">Tim Lomba • LKS &amp; Olimpiade</option>
-              </select>
+            <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+              <div>
+                <label class="form-label">Kategori Kurikulum:</label>
+                <select id="new-mod-track" class="form-select">
+                  <option value="kelas_x">Kelas X • Dasar Akuntansi</option>
+                  <option value="kelas_xi">Kelas XI • Akuntansi Dagang &amp; Pajak</option>
+                  <option value="kelas_xii">Kelas XII • Manufaktur &amp; Pemerintah</option>
+                  <option value="lomba">Tim Lomba • LKS &amp; Olimpiade</option>
+                </select>
+              </div>
+              <div>
+                <label class="form-label">ID Topik Latihan Terhubung (topic_id):</label>
+                <input type="text" id="new-mod-topic-id" class="form-input" placeholder="Contoh: mod-xi-02" value="mod-xi-01" required />
+              </div>
             </div>
+
             <div>
               <label class="form-label">Judul Bab Materi:</label>
               <input type="text" id="new-mod-title" class="form-input" required placeholder="Contoh: Bab 4: Penyusunan Neraca Lajur & Laporan Keuangan" />
             </div>
+
             <div>
               <label class="form-label">Deskripsi Ringkas:</label>
               <textarea id="new-mod-desc" class="form-textarea" rows="2" required placeholder="Ringkasan kompetensi bab..."></textarea>
             </div>
+
+            <div style="background: var(--bg-subtle); border: 1px dashed var(--border-strong); padding: 12px; border-radius: 10px;">
+              <label class="form-label">Ekstrak Otomatis Dokumen Word (.docx) / PDF ke Ringkasan Markdown:</label>
+              <input type="file" accept=".docx,.pdf,.md,.txt" class="form-input" onchange="App.handleModuleDocUpload(event)" />
+            </div>
+
+            <div>
+              <label class="form-label">Konten Utama Mobile-First (Markdown &amp; Tabel Jurnal Pipa |):</label>
+              <textarea id="new-mod-markdown" class="form-textarea" rows="6" style="font-family: var(--font-mono); font-size: 0.82rem;" required>## Ringkasan Konsep Inti
+Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
+
+| Tanggal | Nama Akun | Ref | Debit (Rp) | Kredit (Rp) |
+|---|---|---|---|---|
+| 01 Nov | Kas di Bank | 1-110 | 25.000.000 | — |
+| 01 Nov | Modal Usaha | 3-110 | — | 25.000.000 |</textarea>
+            </div>
+
             <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div>
-                <label class="form-label">Nama File PDF:</label>
+                <label class="form-label">URL / Nama File PDF (Unduhan Sekunder):</label>
                 <input type="text" id="new-mod-pdf" class="form-input" value="Modul_AKL_Tambahan.pdf" required />
               </div>
               <div>
-                <label class="form-label">YouTube Video ID (Unlisted):</label>
-                <input type="text" id="new-mod-yt" class="form-input" value="M7lc1UVf-VE" required />
+                <label class="form-label">URL / ID YouTube Unlisted (Bukan .mp4):</label>
+                <input type="text" id="new-mod-yt" class="form-input" value="https://youtu.be/M7lc1UVf-VE" required />
               </div>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
@@ -3734,6 +4232,43 @@ Utang Dagang | — | 19.200.000</textarea>
     `;
   }
 
+  async function handleModuleDocUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (ext === 'mp4') {
+      showToast('File .mp4 mentah ditolak! Gunakan tautan YouTube Unlisted.');
+      event.target.value = '';
+      return;
+    }
+
+    try {
+      let extracted = '';
+      if (ext === 'pdf') {
+        const buf = await file.arrayBuffer();
+        extracted = await extractTextFromPdfBuffer(buf);
+      } else if (ext === 'docx' && window.mammoth) {
+        const buf = await file.arrayBuffer();
+        const res = await window.mammoth.extractRawText({ arrayBuffer: buf });
+        extracted = res.value || '';
+      } else {
+        extracted = await file.text();
+      }
+
+      const mdEl = document.getElementById('new-mod-markdown');
+      const pdfNameEl = document.getElementById('new-mod-pdf');
+      if (mdEl && extracted.trim()) {
+        mdEl.value = `## ${file.name.replace(/\.[^.]+$/, '')}\n\n${extracted.trim()}`;
+      }
+      if (pdfNameEl) {
+        pdfNameEl.value = file.name.endsWith('.pdf') ? file.name : `${file.name.replace(/\.[^.]+$/, '')}.pdf`;
+      }
+      showToast(`Konten "${file.name}" berhasil diekstrak ke format bacaan Markdown responsif.`);
+    } catch (err) {
+      showToast('Gagal mengekstrak teks dokumen modul.');
+    }
+  }
+
   async function submitNewModuleForm(e) {
     e.preventDefault();
     if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
@@ -3742,13 +4277,21 @@ Utang Dagang | — | 19.200.000</textarea>
     }
 
     const track = document.getElementById('new-mod-track').value;
+    const topicId = document.getElementById('new-mod-topic-id').value.trim();
     const title = document.getElementById('new-mod-title').value.trim();
     const desc = document.getElementById('new-mod-desc').value.trim();
+    const contentMarkdown = document.getElementById('new-mod-markdown').value.trim();
     const pdf = document.getElementById('new-mod-pdf').value.trim();
-    const yt = document.getElementById('new-mod-yt').value.trim();
+    const rawYt = document.getElementById('new-mod-yt').value.trim();
 
-    if (/\.mp4($|\?)/i.test(yt)) {
-      showToast('Unggahan file video .mp4 mentah dilarang. Gunakan URL atau Video ID YouTube Unlisted.');
+    if (/\.mp4($|\?)/i.test(rawYt) || /\.mp4($|\?)/i.test(pdf)) {
+      showToast('Ditolak: Penyimpanan file video .mp4 statis dilarang (03-mobile-accounting-ui.md). Gunakan YouTube Unlisted.');
+      return;
+    }
+
+    const safeYtId = extractSafeYouTubeId(rawYt);
+    if (!safeYtId) {
+      showToast('URL atau ID Video YouTube tidak valid. Contoh: https://youtu.be/M7lc1UVf-VE');
       return;
     }
 
@@ -3766,17 +4309,24 @@ Utang Dagang | — | 19.200.000</textarea>
       { time: '12:15', seconds: 735, title: 'Pembahasan Contoh Soal Komprehensif', summary: 'Latihan soal persiapan ujian dan evaluasi.' }
     ];
 
+    const youtubeEmbedUrl = `https://www.youtube-nocookie.com/embed/${safeYtId}`;
+
     const { data: insertedRow, error } = await supabaseClient
       .from('learning_modules')
       .insert({
+        topic_id: topicId || `mod-${track}-${chapterOrder}`,
         title,
         description: desc,
         track,
+        track_label: labels[track],
         chapter_order: chapterOrder,
         duration_minutes: 40,
+        content_markdown: contentMarkdown,
+        pdf_filename: pdf,
         pdf_url: pdf,
         pdf_size_kb: 1540,
-        youtube_video_id: yt,
+        youtube_video_id: safeYtId,
+        youtube_url: youtubeEmbedUrl,
         video_chapters: defaultChapters,
         xp_reward: 20,
         is_published: true,
@@ -3792,25 +4342,29 @@ Utang Dagang | — | 19.200.000</textarea>
 
     const newMod = {
       id: insertedRow.id,
+      topic_id: insertedRow.topic_id || insertedRow.id,
       track,
       track_label: labels[track],
       chapter_order: insertedRow.chapter_order,
       title: insertedRow.title,
       description: insertedRow.description,
       duration_minutes: insertedRow.duration_minutes,
+      content_markdown: insertedRow.content_markdown,
       pdf_filename: insertedRow.pdf_url,
+      pdf_url: insertedRow.pdf_url,
       pdf_size_kb: insertedRow.pdf_size_kb,
-      youtube_video_id: insertedRow.youtube_video_id,
+      youtube_video_id: safeYtId,
+      youtube_url: youtubeEmbedUrl,
       video_title: insertedRow.title,
       xp_reward: insertedRow.xp_reward,
       video_chapters: insertedRow.video_chapters || defaultChapters,
-      pdf_content: window.CLUB_AKL_DATA.learningModules[0]?.pdf_content || null
+      pdf_content: null
     };
 
     window.CLUB_AKL_DATA.learningModules.push(newMod);
     closeModal();
     renderAll();
-    showToast(`Modul "${title}" berhasil dipublikasikan ke server database.`);
+    showToast(`Modul "${title}" berhasil dipublikasikan ke server dalam format Markdown mobile-first.`);
   }
 
   function openAdminAccessPromptModal() {
@@ -3986,7 +4540,12 @@ Utang Dagang | — | 19.200.000</textarea>
     saveAttachedTable,
     openRawJsonPreviewModal,
     openAddModuleModal,
+    handleModuleDocUpload,
     submitNewModuleForm,
+    startTopicPracticeQuiz,
+    selectTopicPracticeOption,
+    submitTopicPracticeQuiz,
+    exitTopicPracticeMode,
     openProfileModal,
     openPwaInstallModal,
     closeModal
