@@ -55,7 +55,13 @@ const App = (() => {
     loadState();
     applyTheme(state.theme);
     initQuizScheduleCalendar();
+    syncRouteFromLocation();
     initRealGoogleAndSupabaseAuth();
+
+    window.addEventListener('popstate', () => {
+      syncRouteFromLocation();
+      renderAll();
+    });
 
     startWibLiveClock();
     resumeQuizTimerIfActive();
@@ -82,6 +88,13 @@ const App = (() => {
       if (saved) {
         const parsed = JSON.parse(saved);
         state = { ...state, ...parsed, quizSession: { ...state.quizSession, ...(parsed.quizSession || {}) } };
+        // Bersihkan sesi lama pra-RBAC yang belum memiliki UUID JWT Supabase resmi
+        if (state.currentUser && (!state.currentUser.id || String(state.currentUser.id).startsWith('usr-'))) {
+          state.currentUser = null;
+        }
+        if (state.currentUser && state.currentUser.role === 'super_admin') {
+          state.currentUser.role = 'admin';
+        }
         if (Array.isArray(state.stagingQuestions)) {
           state.stagingQuestions = state.stagingQuestions.filter((q) => !String(q.id || '').startsWith('stg-'));
         }
@@ -185,6 +198,66 @@ const App = (() => {
   // ==========================================================================
   // RBAC & GOOGLE OAUTH 2.0 LOGIN + ONBOARDING (PRD BAB 2.2 & BAB 3.1)
   // ==========================================================================
+  function getPathForView(view) {
+    const map = {
+      beranda: '/',
+      materi: '/materi',
+      kuis: '/kuis',
+      peringkat: '/peringkat',
+      profil: '/profil',
+      admin: '/admin'
+    };
+    return map[view] || '/';
+  }
+
+  function updateBrowserUrlForView(view, replace = false) {
+    try {
+      if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+      const targetPath = getPathForView(view);
+      if (window.location.pathname !== targetPath) {
+        if (replace) {
+          window.history.replaceState({ view }, '', targetPath);
+        } else {
+          window.history.pushState({ view }, '', targetPath);
+        }
+      }
+    } catch (e) {}
+  }
+
+  function syncRouteFromLocation() {
+    const rawPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    const pathMap = {
+      '/': 'beranda',
+      '/materi': 'materi',
+      '/kuis': 'kuis',
+      '/peringkat': 'peringkat',
+      '/profil': 'profil',
+      '/admin': 'admin'
+    };
+    const requestedView = pathMap[rawPath];
+    if (!requestedView) return;
+
+    // Route Guard /admin (Task 2 P0): tolak & redirect non-admin ke Beranda (/)
+    if (requestedView === 'admin') {
+      if (!state.currentUser || state.currentUser.role !== 'admin') {
+        state.currentView = 'beranda';
+        updateBrowserUrlForView('beranda', true);
+        if (state.currentUser) {
+          setTimeout(() => showToast('Akses Ditolak (403): Rute /admin hanya untuk Pengajar/Admin.'), 80);
+        }
+        return;
+      }
+    }
+
+    if (!state.currentUser && requestedView !== 'beranda') {
+      state.currentView = 'beranda';
+      updateBrowserUrlForView('beranda', true);
+      return;
+    }
+
+    state.currentView = requestedView;
+  }
+
   async function switchRolePreset(preset) {
     if (preset === 'guest') {
       if (supabaseClient) {
@@ -195,6 +268,7 @@ const App = (() => {
       localStorage.removeItem('club_akl_login_intent');
       state.currentUser = null;
       state.currentView = 'beranda';
+      updateBrowserUrlForView('beranda', true);
       saveState();
       renderAll();
       showToast('Anda telah keluar dari sesi akun Google.');
@@ -206,40 +280,46 @@ const App = (() => {
   function getRoleLabel(role) {
     if (!role) return 'BELUM LOGIN';
     if (role === 'student') return 'SISWA';
-    if (role === 'admin' || role === 'super_admin') return 'ADMIN UTAMA';
+    if (role === 'admin') return 'ADMIN';
     return role.toUpperCase();
   }
 
   function navigate(view) {
-    // Matriks RBAC BAB 2.2: Guest hanya bisa melihat Beranda/Landing Page & Blueprint
-    if (!state.currentUser && (view === 'materi' || view === 'kuis' || view === 'peringkat' || view === 'admin')) {
+    // Auth Guard: pengunjung belum login dilarang masuk rute internal
+    if (!state.currentUser && view !== 'beranda') {
+      updateBrowserUrlForView('beranda', true);
       if (view === 'admin') {
         openGoogleLoginModal(
-          'Halaman Admin CMS dikhususkan bagi Pengelola/Admin Utama. Silakan login menggunakan akun Google Admin Anda.',
+          'Halaman Admin CMS dikhususkan bagi Pengajar/Admin. Silakan login menggunakan akun Google Admin Anda.',
           'admin'
         );
       } else {
         openGoogleLoginModal(
-          `Untuk mengakses halaman ${view.toUpperCase()}, silakan masuk menggunakan akun Google terlebih dahulu (FR-AUTH-01).`,
+          `Untuk mengakses halaman ${view.toUpperCase()}, silakan masuk menggunakan akun Google terlebih dahulu.`,
           'student'
         );
       }
       return;
     }
 
-    // Cek Onboarding wajib bagi siswa baru (FR-AUTH-02)
-    if (state.currentUser && state.currentUser.role === 'student' && !state.currentUser.is_onboarded) {
+    // Route Guard Ketat RBAC untuk /admin: non-admin dialihkan ke Beranda (/)
+    if (view === 'admin' && (!state.currentUser || state.currentUser.role !== 'admin')) {
+      state.currentView = 'beranda';
+      updateBrowserUrlForView('beranda', true);
+      saveState();
+      renderAll();
+      showToast('Akses Ditolak (403): Halaman Admin CMS khusus akun Admin.');
+      return;
+    }
+
+    // Cek Onboarding wajib bagi siswa baru (kecuali membuka tab Profil)
+    if (state.currentUser && state.currentUser.role === 'student' && !state.currentUser.is_onboarded && view !== 'profil') {
       openOnboardingModal();
       return;
     }
 
-    // Cek RBAC Ketat untuk Admin CMS: Siswa dilarang keras masuk ke Admin CMS
-    if (view === 'admin' && state.currentUser && state.currentUser.role === 'student') {
-      openAdminAccessPromptModal();
-      return;
-    }
-
     state.currentView = view;
+    updateBrowserUrlForView(view, false);
     saveState();
     renderAll();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -254,6 +334,13 @@ const App = (() => {
 
     if (isGuest && state.currentView !== 'beranda') {
       state.currentView = 'beranda';
+      updateBrowserUrlForView('beranda', true);
+    }
+
+    // Double RBAC Guard pada render loop: cegah render Admin CMS untuk selain role === 'admin'
+    if (state.currentView === 'admin' && (!state.currentUser || state.currentUser.role !== 'admin')) {
+      state.currentView = 'beranda';
+      updateBrowserUrlForView('beranda', true);
     }
 
     renderRbacTopBar();
@@ -278,6 +365,9 @@ const App = (() => {
         break;
       case 'peringkat':
         container.innerHTML = renderLeaderboardView();
+        break;
+      case 'profil':
+        container.innerHTML = renderProfileView();
         break;
       case 'admin':
         container.innerHTML = renderAdminCmsView();
@@ -304,9 +394,10 @@ const App = (() => {
   function renderHeaderAndNav() {
     const titles = {
       beranda: state.currentUser ? 'Beranda & Ringkasan Progres' : 'Portal Belajar & Kuis Harian Club AKL',
-      materi: 'Katalog Materi Belajar (Modul PDF & Video Pembahasan)',
+      materi: 'Katalog Materi Belajar (Modul & Video Pembahasan)',
       kuis: 'Kuis Harian Akuntansi',
       peringkat: 'Papan Peringkat (Leaderboard) & Daily Streak',
+      profil: 'Profil Akun & Progres Bab Kurikulum',
       admin: 'Admin CMS Dashboard & Multi-Document Question Parser',
       blueprint: 'Arsitektur & Skema Database'
     };
@@ -321,14 +412,12 @@ const App = (() => {
       btn.classList.toggle('active', btn.getAttribute('data-mnav') === state.currentView);
     });
 
-    // Hanya tampilkan menu Admin CMS di sidebar/navigasi jika yang sedang login adalah Admin Utama
-    const isAdminLogged = Boolean(state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'super_admin'));
+    // Tampilkan menu Admin CMS di sidebar desktop HANYA jika session terautentikasi memiliki role === 'admin'
+    const isAdminLogged = Boolean(state.currentUser && state.currentUser.role === 'admin');
     const sidebarAdminLabel = document.getElementById('sidebar-admin-section-label');
     const sidebarAdminBtn = document.getElementById('sidebar-admin-nav-btn');
-    const mobileAdminBtn = document.getElementById('mobile-admin-nav-btn');
     if (sidebarAdminLabel) sidebarAdminLabel.style.display = isAdminLogged ? '' : 'none';
     if (sidebarAdminBtn) sidebarAdminBtn.style.display = isAdminLogged ? '' : 'none';
-    if (mobileAdminBtn) mobileAdminBtn.style.display = isAdminLogged ? '' : 'none';
 
     // Update Streak & XP Pills
     const streakPill = document.getElementById('header-streak-pill');
@@ -351,7 +440,7 @@ const App = (() => {
         `;
       }
     } else {
-      const isAdminUser = state.currentUser.role === 'admin' || state.currentUser.role === 'super_admin';
+      const isAdminUser = state.currentUser.role === 'admin';
       if (streakPill) {
         streakPill.style.display = isAdminUser ? 'none' : 'inline-flex';
         document.getElementById('header-streak-val').textContent = `${state.currentUser.current_streak || 0} Hari`;
@@ -369,12 +458,12 @@ const App = (() => {
         .toUpperCase();
       if (userSlot) {
         userSlot.innerHTML = `
-          <button type="button" class="user-chip-btn" onclick="App.openProfileModal()" title="Profil & Status Sesi Login Google">
+          <button type="button" class="user-chip-btn" onclick="App.navigate('profil')" title="Profil & Progres Bab">
             <span class="user-avatar-circle">${initials}</span>
             <span class="user-name-label" style="text-align: left; line-height: 1.15;">
               <div style="font-weight: 700; font-size: 0.8rem;">${escapeHtml(state.currentUser.full_name.split(' ').slice(0, 2).join(' '))}</div>
               <div style="font-size: 0.68rem; color: var(--text-secondary);">
-                ${isAdminUser ? 'Admin Utama' : `Kelas ${state.currentUser.grade || 'X'} ${state.currentUser.is_competition_team ? '• Tim Lomba' : '• Siswa'}`}
+                ${isAdminUser ? 'Admin Pengajar' : `Kelas ${state.currentUser.grade || 'X'} ${state.currentUser.is_competition_team ? '• Tim Lomba' : '• Siswa'}`}
               </div>
             </span>
           </button>
@@ -1874,14 +1963,127 @@ const App = (() => {
     if (period) state.leaderboardPeriod = period;
     if (classFilter) state.leaderboardClassFilter = classFilter;
     saveState();
+    fetchLeaderboardFromSupabase();
     renderAll();
+  }
+
+  // ==========================================================================
+  // 5B. PROFIL & PROGRES BAB SISWA VIEW (TASK 2 P0 — PENGGANTI SLOT KE-5 MOBILE NAV)
+  // ==========================================================================
+  function renderProfileView() {
+    const u = state.currentUser;
+    if (!u) return renderGuestLandingView();
+    const isAdminUser = u.role === 'admin';
+    const allModules = window.CLUB_AKL_DATA.learningModules || [];
+    const doneCount = state.completedModuleIds.length;
+    const totalPct = allModules.length ? Math.round((doneCount / allModules.length) * 100) : 0;
+
+    const tracks = [
+      { key: 'kelas_x', label: 'Kelas X AKL — Dasar Akuntansi & Perusahaan Jasa' },
+      { key: 'kelas_xi', label: 'Kelas XI AKL — Perusahaan Dagang, Rekonsiliasi & Pajak' },
+      { key: 'kelas_xii', label: 'Kelas XII AKL — Manufaktur, Akuntansi Pemda & Aset Tetap' },
+      { key: 'lomba', label: 'Tim Lomba — Soal HOTS LKS & Olimpiade Akuntansi' }
+    ];
+
+    return `
+      <div class="card" style="margin-bottom: 20px;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border-color);">
+          <div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+              <span class="badge ${isAdminUser ? 'badge-amber' : 'badge-emerald'}">ROLE: ${getRoleLabel(u.role)}</span>
+              ${!isAdminUser ? `<span class="badge badge-monochrome">KELAS ${escapeHtml(u.grade || 'X')} AKL</span>` : ''}
+              ${!isAdminUser && u.nis ? `<span class="badge badge-monochrome tabular-nums">NIS: ${escapeHtml(u.nis)}</span>` : ''}
+            </div>
+            <h1 style="font-size: 1.45rem;">${escapeHtml(u.full_name)}</h1>
+            <p style="font-size: 0.84rem; color: var(--text-secondary); font-family: var(--font-mono); margin-top: 2px;">
+              ${escapeHtml(u.email)}
+            </p>
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            ${
+              !isAdminUser
+                ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.openOnboardingModal()">Ubah Kelas / NIS</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">Buka Admin CMS &amp; Parser →</button>`
+            }
+            <button type="button" class="btn btn-subtle btn-sm" onclick="App.openPwaInstallModal()">Pasang PWA di HP</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="App.switchRolePreset('guest')">Keluar (Logout)</button>
+          </div>
+        </div>
+
+        ${
+          !isAdminUser
+            ? `
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px;">
+            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">Total Akumulasi XP</div>
+              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800; color: var(--accent-amber);">${formatNum(u.total_xp || 0)} XP</div>
+            </div>
+            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">Daily Streak Aktif</div>
+              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800; color: var(--accent-emerald);">${u.current_streak || 0} Hari</div>
+            </div>
+            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">Cadangan Streak Freeze</div>
+              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">${u.streak_freezes || 0} Freeze</div>
+            </div>
+            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">Penyelesaian Materi</div>
+              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">${doneCount}/${allModules.length} Bab (${totalPct}%)</div>
+            </div>
+          </div>
+        `
+            : `
+          <div style="margin-top: 16px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div>
+              <div style="font-weight: 800; font-size: 0.94rem;">Panel Pengelola &amp; Multi-Document Parser</div>
+              <div style="font-size: 0.82rem; color: var(--text-secondary);">Kelola unggahan soal PDF/Word, jadwal kuis harian 00:00 WIB, dan modul pembelajaran.</div>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="App.navigate('admin')">Masuk ke Admin CMS →</button>
+          </div>
+        `
+        }
+      </div>
+
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
+          <div>
+            <span class="badge badge-monochrome">RINGKASAN PROGRES KURIKULUM</span>
+            <h2 style="font-size: 1.2rem; margin-top: 4px;">Progres Penyelesaian Bab per Jalur Kelas</h2>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">Buka Semua Materi →</button>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          ${tracks
+            .map((t) => {
+              const mods = allModules.filter((m) => m.track === t.key);
+              const done = mods.filter((m) => state.completedModuleIds.includes(m.id)).length;
+              const pct = mods.length ? Math.round((done / mods.length) * 100) : 0;
+              return `
+                <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px;">
+                    <div style="font-weight: 700; font-size: 0.92rem;">${escapeHtml(t.label)}</div>
+                    <span class="badge ${done === mods.length && mods.length > 0 ? 'badge-emerald' : 'badge-monochrome'} tabular-nums">${done}/${mods.length} Bab (${pct}%)</span>
+                  </div>
+                  <div style="width: 100%; height: 8px; background: var(--bg-surface); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-color); margin-bottom: 10px;">
+                    <div style="width: ${pct}%; height: 100%; background: var(--accent-emerald);"></div>
+                  </div>
+                  <button type="button" class="btn btn-subtle btn-sm" onclick="App.openTrack('${t.key}')">Pelajari Jalur Ini →</button>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
   }
 
   // ==========================================================================
   // 6. ADMIN CMS DASHBOARD & MULTI-DOCUMENT QUESTION PARSER (PRD BAB 3.5)
   // ==========================================================================
   function renderAdminCmsView() {
-    const isSuperAdmin = state.currentUser && state.currentUser.role === 'super_admin';
+    const isSuperAdmin = state.currentUser && state.currentUser.role === 'admin';
 
     return `
       <!-- Header Admin CMS -->
@@ -2470,23 +2672,62 @@ const App = (() => {
     saveState();
   }
 
-  function publishStagingToQuestionBank() {
+  async function publishStagingToQuestionBank() {
     if (!state.stagingQuestions.length) return;
-    const count = state.stagingQuestions.length;
-    state.stagingQuestions.forEach((sq, i) => {
-      const newQ = {
-        ...structuredClone(sq),
-        id: `q-custom-${Date.now()}-${i}`,
-        number: window.CLUB_AKL_DATA.dailyQuizPackage.questions.length + 1
-      };
-      window.CLUB_AKL_DATA.dailyQuizPackage.questions.push(newQ);
-      state.publishedCustomQuestions.push(newQ);
-    });
-    state.parserPipelineStep = 5;
-    state.stagingQuestions = [];
-    saveState();
-    renderAll();
-    showToast(`${count} soal baru berhasil dipublikasikan ke Bank Soal & ditambahkan ke Paket Kuis.`);
+    if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
+      showToast('HTTP 403 Forbidden: Hanya akun Admin terautentikasi yang diizinkan mempublikasikan Bank Soal.');
+      return;
+    }
+
+    try {
+      const batchFileName = state.activeBatchMeta?.file_name || 'Manual_Staging_Admin.json';
+      const ext = (batchFileName.split('.').pop() || 'pdf').toLowerCase();
+      const allowedExt = ['docx', 'pdf', 'xlsx'].includes(ext) ? ext : 'pdf';
+
+      const { data: batchRow, error: batchErr } = await supabaseClient
+        .from('import_batches')
+        .insert({
+          file_name: batchFileName,
+          file_type: allowedExt,
+          raw_extracted_count: state.stagingQuestions.length,
+          status: 'published',
+          uploaded_by: state.currentUser.id
+        })
+        .select('id')
+        .single();
+
+      if (batchErr) {
+        showToast(`HTTP 403 Forbidden (RLS): Gagal menyimpan batch soal (${batchErr.message}).`);
+        return;
+      }
+
+      const rowsToInsert = state.stagingQuestions.map((sq) => ({
+        track: ['kelas_x', 'kelas_xi', 'kelas_xii', 'lomba'].includes(sq.track) ? sq.track : 'kelas_xi',
+        topic_tag: sq.topic_tag || 'Akuntansi Keuangan',
+        question_text: sq.question_text,
+        table_data: sq.table_data || null,
+        options: sq.options,
+        correct_option: ['A', 'B', 'C', 'D', 'E'].includes(sq.correct_option) ? sq.correct_option : 'A',
+        explanation_text: sq.explanation_text || 'Pembahasan telah diverifikasi pengajar.',
+        journal_illustration: sq.journal_illustration || null,
+        source_batch_id: batchRow?.id || null
+      }));
+
+      const { error: qErr } = await supabaseClient.from('question_bank').insert(rowsToInsert);
+      if (qErr) {
+        showToast(`HTTP 403 Forbidden (RLS): Penolakan database saat menyimpan soal (${qErr.message}).`);
+        return;
+      }
+
+      const count = rowsToInsert.length;
+      state.parserPipelineStep = 5;
+      state.stagingQuestions = [];
+      saveState();
+      renderAll();
+      showToast(`${count} soal baru berhasil disimpan secara aman ke tabel server question_bank.`);
+    } catch (err) {
+      showToast('Gagal mempublikasikan soal ke server database.');
+    }
   }
 
   // TAB 2: PENJADWALAN PAKET KUIS HARIAN (FR-CMS-04)
@@ -2781,26 +3022,26 @@ const App = (() => {
   function initRealGoogleAndSupabaseAuth() {
     const cfg = getAuthConfig();
 
-    // 1. Inisialisasi Supabase Client jika SUPABASE_URL & SUPABASE_ANON_KEY terisi
+    // 1. Inisialisasi Supabase Client & pulihkan sesi JWT terverifikasi server (auth.uid())
     if (cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase) {
       try {
         supabaseClient = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
-        fetchLeaderboardFromSupabase();
-        supabaseClient.auth.getSession().then(({ data }) => {
+        supabaseClient.auth.getSession().then(async ({ data }) => {
           if (data && data.session && data.session.user) {
-            handleAuthenticatedExternalUser({
-              id: data.session.user.id,
-              google_id: data.session.user.user_metadata?.sub || data.session.user.id,
-              email: data.session.user.email,
-              full_name: data.session.user.user_metadata?.full_name || data.session.user.user_metadata?.name || data.session.user.email.split('@')[0],
-              avatar_url: data.session.user.user_metadata?.avatar_url || ''
-            });
+            await loadAuthoritativeUserProfile(data.session.user);
+            fetchLeaderboardFromSupabase();
+          } else if (state.currentUser) {
+            // Tidak ada JWT aktif di Supabase -> bersihkan state lokal agar tidak bocor
+            state.currentUser = null;
+            state.currentView = 'beranda';
+            saveState();
+            renderAll();
           }
         });
       } catch (e) {}
     }
 
-    // 2. Inisialisasi Google Identity Services (GIS) jika GOOGLE_CLIENT_ID terisi
+    // 2. Inisialisasi Google Identity Services (GIS)
     if (cfg.googleClientId && window.google && window.google.accounts && window.google.accounts.id) {
       try {
         window.google.accounts.id.initialize({
@@ -2812,15 +3053,12 @@ const App = (() => {
   }
 
   async function fetchLeaderboardFromSupabase() {
-    if (!supabaseClient) return;
+    if (!supabaseClient || !state.currentUser) return;
     try {
-      const { data, error } = await supabaseClient
-        .from('users')
-        .select('id, email, full_name, grade, is_competition_team, weekly_xp, total_xp, current_streak, streak_freezes, avg_duration_sec')
-        .eq('role', 'student')
-        .eq('is_onboarded', true)
-        .order('total_xp', { ascending: false })
-        .limit(50);
+      const { data, error } = await supabaseClient.rpc('get_leaderboard', {
+        p_period: state.leaderboardPeriod || 'weekly',
+        p_class_filter: state.leaderboardClassFilter || 'ALL'
+      });
 
       if (!error && Array.isArray(data)) {
         window.CLUB_AKL_DATA.leaderboardUsers = data;
@@ -2830,204 +3068,163 @@ const App = (() => {
   }
 
   async function syncCurrentUserToSupabase() {
-    if (!supabaseClient || !state.currentUser || !state.currentUser.email || state.currentUser.role !== 'student') return;
+    // Hanya kolom profil onboarding yang diizinkan di-UPDATE oleh siswa (XP/Streak/Role dikunci di server!)
+    if (!supabaseClient || !state.currentUser || !state.currentUser.id) return;
     try {
       const u = state.currentUser;
-      await supabaseClient.rpc('sync_student_progress', {
-        p_google_id: u.google_id || `google-${u.id}`,
-        p_email: u.email,
-        p_full_name: u.full_name,
-        p_nis: u.nis || '',
-        p_grade: u.grade || 'X',
-        p_is_competition_team: Boolean(u.is_competition_team),
-        p_total_xp: Number(u.total_xp || 0),
-        p_weekly_xp: Number(u.weekly_xp || 0),
-        p_current_streak: Number(u.current_streak || 0),
-        p_longest_streak: Number(u.longest_streak || 0),
-        p_streak_freezes: Number(u.streak_freezes || 0),
-        p_avg_duration_sec: Number(u.avg_duration_sec || 420),
-        p_is_onboarded: Boolean(u.is_onboarded)
-      });
-      await fetchLeaderboardFromSupabase();
+      const { error } = await supabaseClient
+        .from('users')
+        .update({
+          full_name: u.full_name,
+          nis: u.nis || '',
+          grade: ['X', 'XI', 'XII'].includes(u.grade) ? u.grade : 'X',
+          is_competition_team: Boolean(u.is_competition_team),
+          is_onboarded: Boolean(u.is_onboarded)
+        })
+        .eq('id', u.id);
+      if (!error) {
+        await fetchLeaderboardFromSupabase();
+      }
     } catch (e) {}
   }
 
-  function handleGoogleJwtCredentialResponse(response) {
-    try {
-      const token = response.credential;
-      const base64Url = token.split('.')[1];
-      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-      const payload = JSON.parse(decodeURIComponent(escape(window.atob(base64))));
-      handleAuthenticatedExternalUser({
-        id: `usr-google-${payload.sub}`,
-        google_id: payload.sub,
-        email: payload.email,
-        full_name: payload.name || payload.email.split('@')[0],
-        avatar_url: payload.picture || ''
-      });
-    } catch (e) {
-      showToast('Gagal memverifikasi token Google OAuth.');
-    }
-  }
+  async function loadAuthoritativeUserProfile(authUser, loginIntent = null) {
+    if (!supabaseClient || !authUser) return;
+    const cleanEmail = String(authUser.email || '').toLowerCase().trim();
+    const { data: dbUser, error } = await supabaseClient
+      .from('users')
+      .select('*')
+      .eq('id', authUser.id)
+      .maybeSingle();
 
-  async function handleAuthenticatedExternalUser(profile) {
-    const cfg = getAuthConfig();
-    const cleanEmail = String(profile.email || '').toLowerCase().trim();
-    const emailDomain = cleanEmail.split('@')[1]?.toLowerCase();
-
-    if (cfg.allowedDomains.length > 0 && emailDomain && !cfg.allowedDomains.includes(emailDomain)) {
-      if (supabaseClient) {
-        try { await supabaseClient.auth.signOut(); } catch (e) {}
-      }
-      showToast(`Domain email @${emailDomain} tidak diizinkan.`);
+    if (error || !dbUser) {
+      showToast('Gagal memuat profil pengguna dari server database.');
       return;
     }
 
-    const loginIntent = localStorage.getItem('club_akl_login_intent') || 'student';
-
-    // ========================================================================
-    // JALUR 1: LOGIN KHUSUS ADMIN (Hanya Akun Pemilik yang Diizinkan)
-    // ========================================================================
-    if (loginIntent === 'admin') {
-      let isAdminAllowed = false;
-
-      // 1. Jika ADMIN_EMAILS sudah diisi secara eksplisit di config.js, wajib cocok
-      if (Array.isArray(window.CLUB_AKL_CONFIG?.ADMIN_EMAILS) && window.CLUB_AKL_CONFIG.ADMIN_EMAILS.length > 0) {
-        const explicitList = window.CLUB_AKL_CONFIG.ADMIN_EMAILS.map((e) => String(e).toLowerCase().trim());
-        isAdminAllowed = explicitList.includes(cleanEmail);
-      } else if (supabaseClient) {
-        // 2. Verifikasi ke database terpusat Supabase (hanya 1 akun Admin utama yang diizinkan)
-        try {
-          const { data, error } = await supabaseClient.rpc('verify_admin_google_login', {
-            p_email: cleanEmail,
-            p_google_id: profile.google_id || profile.id || '',
-            p_full_name: profile.full_name || ''
-          });
-          if (!error && data && data.allowed === true) {
-            isAdminAllowed = true;
-            if (data.owner_email) {
-              localStorage.setItem('club_akl_owner_admin_email', data.owner_email);
-            }
-          }
-        } catch (e) {}
-      }
-
-      if (!isAdminAllowed) {
-        // Tolak keras akun selain Admin utama dari jalur login Admin!
-        if (supabaseClient) {
-          try { await supabaseClient.auth.signOut(); } catch (e) {}
-        }
-        localStorage.removeItem('club_akl_login_intent');
-        state.currentUser = null;
-        state.currentView = 'beranda';
-        saveState();
-        renderAll();
-        openAdminDeniedModal(cleanEmail);
-        return;
-      }
-
-      // Login Admin berhasil (Akun pemilik terverifikasi)
-      localStorage.setItem('club_akl_owner_admin_email', cleanEmail);
-      state.currentUser = {
-        id: profile.id || `usr-admin-${Date.now()}`,
-        google_id: profile.google_id || `google-admin-${Date.now()}`,
-        email: cleanEmail,
-        full_name: profile.full_name || 'Admin Utama Club AKL',
-        nis: 'ADMIN',
-        role: 'super_admin',
-        grade: 'XII',
-        is_competition_team: false,
-        total_xp: 0,
-        weekly_xp: 0,
-        current_streak: 0,
-        longest_streak: 0,
-        streak_freezes: 0,
-        last_quiz_date: null,
-        avg_duration_sec: 0,
-        is_onboarded: true,
-        badge_label: 'Admin Utama Terautentikasi'
-      };
-      state.currentView = 'admin';
-      closeModal();
+    if (loginIntent === 'admin' && dbUser.role !== 'admin') {
+      await supabaseClient.auth.signOut();
+      state.currentUser = null;
+      state.currentView = 'beranda';
+      updateBrowserUrlForView('beranda', true);
       saveState();
       renderAll();
-      showToast(`Login Jalur Admin Berhasil: ${state.currentUser.full_name} (${cleanEmail})`);
+      openAdminDeniedModal(cleanEmail);
       return;
     }
 
-    // ========================================================================
-    // JALUR 2: LOGIN SISWA (Seluruh Murid via Google OAuth 2.0)
-    // ========================================================================
-    let existingDbStudent = null;
-    if (supabaseClient) {
-      try {
-        const { data } = await supabaseClient
-          .from('users')
-          .select('*')
-          .eq('email', cleanEmail)
-          .maybeSingle();
-        if (data && data.is_onboarded) {
-          existingDbStudent = data;
-        }
-      } catch (e) {}
-    }
+    state.currentUser = {
+      id: dbUser.id,
+      google_id: dbUser.google_id || authUser.id,
+      email: dbUser.email || cleanEmail,
+      full_name: dbUser.full_name || cleanEmail.split('@')[0],
+      nis: dbUser.nis || '',
+      role: dbUser.role === 'admin' ? 'admin' : 'student',
+      grade: dbUser.grade || 'X',
+      is_competition_team: Boolean(dbUser.is_competition_team),
+      total_xp: Number(dbUser.total_xp || 0),
+      weekly_xp: Number(dbUser.weekly_xp || 0),
+      current_streak: Number(dbUser.current_streak || 0),
+      longest_streak: Number(dbUser.longest_streak || 0),
+      streak_freezes: Number(dbUser.streak_freezes || 0),
+      last_quiz_date: dbUser.last_quiz_date || null,
+      avg_duration_sec: Number(dbUser.avg_duration_sec || 0),
+      is_onboarded: Boolean(dbUser.is_onboarded)
+    };
 
-    if (existingDbStudent) {
-      state.currentUser = {
-        id: existingDbStudent.id || profile.id,
-        google_id: existingDbStudent.google_id || profile.google_id,
-        email: cleanEmail,
-        full_name: existingDbStudent.full_name || profile.full_name,
-        nis: existingDbStudent.nis || '',
-        role: 'student',
-        grade: existingDbStudent.grade || 'X',
-        is_competition_team: Boolean(existingDbStudent.is_competition_team),
-        total_xp: Number(existingDbStudent.total_xp || 0),
-        weekly_xp: Number(existingDbStudent.weekly_xp || 0),
-        current_streak: Number(existingDbStudent.current_streak || 0),
-        longest_streak: Number(existingDbStudent.longest_streak || 0),
-        streak_freezes: Number(existingDbStudent.streak_freezes || 0),
-        avg_duration_sec: Number(existingDbStudent.avg_duration_sec || 0),
-        is_onboarded: true,
-        badge_label: 'Akun Google Siswa Terautentikasi'
-      };
-    } else if (state.currentUser && state.currentUser.email === cleanEmail && state.currentUser.role === 'student') {
-      // Pertahankan progres siswa yang sudah ada di perangkat ini
-    } else {
-      state.currentUser = {
-        id: profile.id || `usr-${Date.now()}`,
-        google_id: profile.google_id || `google-${Date.now()}`,
-        email: cleanEmail,
-        full_name: profile.full_name,
-        nis: '',
-        role: 'student',
-        grade: 'X',
-        is_competition_team: false,
-        total_xp: 0,
-        weekly_xp: 0,
-        current_streak: 0,
-        longest_streak: 0,
-        streak_freezes: 0,
-        last_quiz_date: null,
-        avg_duration_sec: 0,
-        is_onboarded: false,
-        badge_label: 'Akun Google Siswa Terautentikasi'
-      };
-    }
+    // Ambil daftar modul yang telah diselesaikan dari database
+    try {
+      const { data: compRows } = await supabaseClient
+        .from('module_completions')
+        .select('module_id')
+        .eq('user_id', dbUser.id);
+      if (Array.isArray(compRows)) {
+        state.completedModuleIds = compRows.map((r) => String(r.module_id));
+      }
+    } catch (e) {}
 
-    if (state.currentView === 'admin') {
+    if (loginIntent === 'admin' && state.currentUser.role === 'admin') {
+      state.currentView = 'admin';
+      updateBrowserUrlForView('admin', true);
+    } else if (state.currentView === 'admin' && state.currentUser.role !== 'admin') {
       state.currentView = 'beranda';
+      updateBrowserUrlForView('beranda', true);
     }
 
     closeModal();
     saveState();
+    syncRouteFromLocation();
     renderAll();
 
-    if (!state.currentUser.is_onboarded) {
+    if (state.currentUser.role === 'student' && !state.currentUser.is_onboarded) {
       openOnboardingModal();
-    } else {
-      showToast(`Login Siswa Berhasil: ${state.currentUser.full_name} (${state.currentUser.email})`);
+    } else if (loginIntent) {
+      showToast(`Login Berhasil (${getRoleLabel(state.currentUser.role)}): ${state.currentUser.full_name}`);
     }
+  }
+
+  async function exchangeGoogleTokenForSupabaseSession({ accessToken = '', idToken = '', loginIntent = 'student' }) {
+    const cfg = getAuthConfig();
+    if (!supabaseClient) return;
+
+    try {
+      const res = await fetch(`${cfg.supabaseUrl}/functions/v1/google-auth-exchange`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: cfg.supabaseAnonKey
+        },
+        body: JSON.stringify({
+          access_token: accessToken,
+          id_token: idToken,
+          login_intent: loginIntent
+        })
+      });
+
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        localStorage.removeItem('club_akl_login_intent');
+        state.currentUser = null;
+        state.currentView = 'beranda';
+        updateBrowserUrlForView('beranda', true);
+        saveState();
+        renderAll();
+        openAdminDeniedModal(body.email || 'Akun Non-Admin');
+        return;
+      }
+
+      if (!res.ok || !body.token_hash) {
+        showToast(body.message || 'Gagal menukar token Google ke sesi server Supabase.');
+        return;
+      }
+
+      const { data: otpData, error: otpErr } = await supabaseClient.auth.verifyOtp({
+        token_hash: body.token_hash,
+        type: 'email'
+      });
+
+      if (otpErr || !otpData?.session?.user) {
+        showToast(otpErr?.message || 'Gagal memverifikasi sesi JWT Supabase.');
+        return;
+      }
+
+      await loadAuthoritativeUserProfile(otpData.session.user, loginIntent);
+      fetchLeaderboardFromSupabase();
+    } catch (err) {
+      showToast('Gagal menghubungi server autentikasi Club AKL.');
+    }
+  }
+
+  function handleGoogleJwtCredentialResponse(response) {
+    if (!response || !response.credential) {
+      showToast('Gagal memverifikasi token Google OAuth.');
+      return;
+    }
+    const loginIntent = localStorage.getItem('club_akl_login_intent') || 'student';
+    exchangeGoogleTokenForSupabaseSession({
+      idToken: response.credential,
+      loginIntent
+    });
   }
 
   async function triggerRealSupabaseGoogleOAuth(intent = 'student') {
@@ -3036,7 +3233,7 @@ const App = (() => {
 
     const cfg = getAuthConfig();
 
-    // 1. Jika GOOGLE_CLIENT_ID tersedia, gunakan Google Identity Services OAuth 2.0 Pop-up langsung (tanpa tergantung saklar provider Supabase)
+    // 1. Gunakan Google Identity Services OAuth 2.0 Pop-up -> ditukar di server Edge Function menjadi JWT Supabase
     if (cfg.googleClientId && window.google && window.google.accounts && window.google.accounts.oauth2) {
       try {
         const tokenClient = window.google.accounts.oauth2.initTokenClient({
@@ -3045,23 +3242,10 @@ const App = (() => {
           prompt: 'select_account',
           callback: async (tokenResponse) => {
             if (tokenResponse && tokenResponse.access_token) {
-              try {
-                const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                  headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
-                });
-                const info = await res.json();
-                if (info && info.email) {
-                  await handleAuthenticatedExternalUser({
-                    id: `usr-google-${info.sub}`,
-                    google_id: info.sub,
-                    email: info.email,
-                    full_name: info.name || info.email.split('@')[0],
-                    avatar_url: info.picture || ''
-                  });
-                }
-              } catch (err) {
-                showToast('Gagal mengambil profil dari Google OAuth.');
-              }
+              await exchangeGoogleTokenForSupabaseSession({
+                accessToken: tokenResponse.access_token,
+                loginIntent: selectedIntent
+              });
             }
           }
         });
@@ -3070,7 +3254,7 @@ const App = (() => {
       } catch (e) {}
     }
 
-    // 2. Gunakan Supabase Google OAuth Redirect
+    // 2. Fallback Supabase Google OAuth Redirect
     if (supabaseClient) {
       const { error } = await supabaseClient.auth.signInWithOAuth({
         provider: 'google',
@@ -3249,7 +3433,7 @@ const App = (() => {
     `;
   }
 
-  function submitOnboardingForm(e) {
+  async function submitOnboardingForm(e) {
     e.preventDefault();
     if (!state.currentUser) return;
     const name = document.getElementById('onb-name').value.trim();
@@ -3262,14 +3446,9 @@ const App = (() => {
     state.currentUser.nis = nis;
     state.currentUser.is_competition_team = isComp;
     state.currentUser.is_onboarded = true;
-    if (!state.currentUser.total_xp) {
-      state.currentUser.total_xp = 100;
-      state.currentUser.weekly_xp = 100;
-      state.currentUser.current_streak = 1;
-    }
 
     state.selectedTrack = isComp ? 'lomba' : `kelas_${grade.toLowerCase()}`;
-    syncCurrentUserToSupabase();
+    await syncCurrentUserToSupabase();
     closeModal();
     saveState();
     renderAll();
@@ -3423,13 +3602,23 @@ Utang Dagang | — | 19.200.000</textarea>
     `;
   }
 
-  function submitNewModuleForm(e) {
+  async function submitNewModuleForm(e) {
     e.preventDefault();
+    if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
+      showToast('HTTP 403 Forbidden: Hanya akun Admin yang dapat menambahkan modul materi.');
+      return;
+    }
+
     const track = document.getElementById('new-mod-track').value;
     const title = document.getElementById('new-mod-title').value.trim();
     const desc = document.getElementById('new-mod-desc').value.trim();
     const pdf = document.getElementById('new-mod-pdf').value.trim();
     const yt = document.getElementById('new-mod-yt').value.trim();
+
+    if (/\.mp4($|\?)/i.test(yt)) {
+      showToast('Unggahan file video .mp4 mentah dilarang. Gunakan URL atau Video ID YouTube Unlisted.');
+      return;
+    }
 
     const labels = {
       kelas_x: 'Kelas X • Dasar Akuntansi',
@@ -3438,31 +3627,58 @@ Utang Dagang | — | 19.200.000</textarea>
       lomba: 'Tim Lomba • LKS & Olimpiade'
     };
 
+    const chapterOrder = window.CLUB_AKL_DATA.learningModules.filter((m) => m.track === track).length + 1;
+    const defaultChapters = [
+      { time: '00:00', seconds: 0, title: 'Konsep Dasar & Pengantar Bab', summary: desc },
+      { time: '05:30', seconds: 330, title: 'Analisis Bukti Transaksi & Penjurnalan', summary: 'Langkah praktis pencatatan jurnal Debit dan Kredit.' },
+      { time: '12:15', seconds: 735, title: 'Pembahasan Contoh Soal Komprehensif', summary: 'Latihan soal persiapan ujian dan evaluasi.' }
+    ];
+
+    const { data: insertedRow, error } = await supabaseClient
+      .from('learning_modules')
+      .insert({
+        title,
+        description: desc,
+        track,
+        chapter_order: chapterOrder,
+        duration_minutes: 40,
+        pdf_url: pdf,
+        pdf_size_kb: 1540,
+        youtube_video_id: yt,
+        video_chapters: defaultChapters,
+        xp_reward: 20,
+        is_published: true,
+        created_by: state.currentUser.id
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      showToast(`HTTP 403 Forbidden (RLS): Gagal menyimpan modul (${error.message}).`);
+      return;
+    }
+
     const newMod = {
-      id: `mod-custom-${Date.now()}`,
+      id: insertedRow.id,
       track,
       track_label: labels[track],
-      chapter_order: window.CLUB_AKL_DATA.learningModules.filter((m) => m.track === track).length + 1,
-      title,
-      description: desc,
-      duration_minutes: 40,
-      pdf_filename: pdf,
-      pdf_size_kb: 1540,
-      youtube_video_id: yt,
-      video_title: title,
-      xp_reward: 20,
-      video_chapters: [
-        { time: '00:00', seconds: 0, title: 'Konsep Dasar & Pengantar Bab', summary: desc },
-        { time: '05:30', seconds: 330, title: 'Analisis Bukti Transaksi & Penjurnalan', summary: 'Langkah praktis pencatatan jurnal Debit dan Kredit.' },
-        { time: '12:15', seconds: 735, title: 'Pembahasan Contoh Soal Komprehensif', summary: 'Latihan soal persiapan ujian dan evaluasi.' }
-      ],
-      pdf_content: window.CLUB_AKL_DATA.learningModules[0].pdf_content
+      chapter_order: insertedRow.chapter_order,
+      title: insertedRow.title,
+      description: insertedRow.description,
+      duration_minutes: insertedRow.duration_minutes,
+      pdf_filename: insertedRow.pdf_url,
+      pdf_size_kb: insertedRow.pdf_size_kb,
+      youtube_video_id: insertedRow.youtube_video_id,
+      video_title: insertedRow.title,
+      xp_reward: insertedRow.xp_reward,
+      video_chapters: insertedRow.video_chapters || defaultChapters,
+      pdf_content: window.CLUB_AKL_DATA.learningModules[0]?.pdf_content || null
     };
 
     window.CLUB_AKL_DATA.learningModules.push(newMod);
     closeModal();
     renderAll();
-    showToast(`Modul "${title}" berhasil ditambahkan ke ${labels[track]}.`);
+    showToast(`Modul "${title}" berhasil dipublikasikan ke server database.`);
   }
 
   function openAdminAccessPromptModal() {

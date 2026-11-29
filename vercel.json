@@ -3,6 +3,13 @@
   "name": "club-akl-tarcisius",
   "cleanUrls": true,
   "trailingSlash": false,
+  "rewrites": [
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/profil", "destination": "/index.html" },
+    { "source": "/materi", "destination": "/index.html" },
+    { "source": "/kuis", "destination": "/index.html" },
+    { "source": "/peringkat", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)\\.(html|js|css)",
