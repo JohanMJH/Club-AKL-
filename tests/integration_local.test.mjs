@@ -93,22 +93,45 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
   const appCode = fs.readFileSync(path.join(REPO_ROOT, 'app.js'), 'utf8');
   const storage = new Map(Object.entries(initialStorage));
   const elements = new Map();
-  const makeEl = (id = '') => ({
-    id,
-    innerHTML: '',
-    textContent: '',
-    value: '',
-    style: {},
-    dataset: {},
-    classList: { toggle: () => {}, add: () => {}, remove: () => {} },
-    setAttribute: () => {},
-    getAttribute: () => null,
-    addEventListener: () => {},
-    appendChild: () => {},
-    remove: () => {},
-    scrollIntoView: () => {},
-    closest: () => null,
-  });
+  const makeEl = (id = '') => {
+    const attrs = new Map();
+    const children = [];
+    const el = {
+      id,
+      innerHTML: '',
+      textContent: '',
+      value: '',
+      href: '',
+      target: '',
+      rel: '',
+      clicked: false,
+      removed: false,
+      focused: false,
+      style: {},
+      dataset: {},
+      children,
+      classList: { toggle: () => {}, add: () => {}, remove: () => {} },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      addEventListener: () => {},
+      appendChild: (child) => children.push(child),
+      click: () => {
+        el.clicked = true;
+      },
+      focus: () => {
+        el.focused = true;
+      },
+      remove: () => {
+        el.removed = true;
+      },
+      scrollIntoView: () => {},
+      closest: () => null,
+    };
+    return el;
+  };
+  const createdElements = [];
+  let createObjectUrlCalls = 0;
   const docListeners = new Map();
   const mainEl = makeEl('app-main-content');
   const modalEl = makeEl('modal-root');
@@ -116,6 +139,13 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
   elements.set('app-main-content', mainEl);
   elements.set('modal-root', modalEl);
   elements.set('toast-stack', toastEl);
+
+  const TrackedURL = class extends URL {};
+  TrackedURL.createObjectURL = () => {
+    createObjectUrlCalls++;
+    return 'blob:http://127.0.0.1/fake';
+  };
+  TrackedURL.revokeObjectURL = () => {};
 
   const sandbox = {
     window: {
@@ -157,7 +187,12 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
       getElementById: (id) => elements.get(id) || null,
       querySelectorAll: () => [],
       querySelector: () => null,
-      createElement: (tag) => makeEl(tag),
+      createElement: (tag) => {
+        const el = makeEl(tag);
+        el.tagName = String(tag).toUpperCase();
+        createdElements.push(el);
+        return el;
+      },
       addEventListener: (evt, fn) => {
         if (!docListeners.has(evt)) docListeners.set(evt, []);
         docListeners.get(evt).push(fn);
@@ -176,7 +211,7 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
     setInterval: () => 0,
     clearInterval: () => {},
     Date,
-    URL,
+    URL: TrackedURL,
     Set,
     Map,
     Math,
@@ -196,7 +231,10 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
   app.__storage = storage;
   app.__mainEl = mainEl;
   app.__modalEl = modalEl;
+  app.__toastEl = toastEl;
   app.__docListeners = docListeners;
+  app.__createdElements = createdElements;
+  app.__getCreateObjectUrlCalls = () => createObjectUrlCalls;
   return app;
 }
 
@@ -544,7 +582,7 @@ try {
     ['new-mod-title', { value: 'Persamaan Dasar' }],
     ['new-mod-desc', { value: 'Deskripsi Bab 1' }],
     ['new-mod-markdown', { value: '## Ringkasan' }],
-    ['new-mod-pdf', { value: 'Bab1.pdf' }],
+    ['new-mod-pdf', { value: '' }],
     ['new-mod-yt', { value: 'https://youtu.be/dQw4w9WgXcQ' }],
   ]);
   const mockModuleClient = {
@@ -904,6 +942,288 @@ try {
   );
 
   const AppHelpers = loadAppHelpers();
+
+  // 1h. Alur PDF Materi: hanya buka/unduh PDF asli (pdf_url valid), sembunyikan tombol bila tidak ada, tanpa Blob PDF palsu
+  check(
+    'PDF Materi: app.js tidak lagi membuat Blob application/pdf palsu, nama file default Modul_Bab_*, atau label Unduh PDF / Cetak',
+    !appSource.includes("type: 'application/pdf'") &&
+      !appSource.includes('Modul_Bab_${nextOrder}_AKL.pdf') &&
+      !appSource.includes('Unduh PDF / Cetak'),
+    'Fake PDF Blob generator or default fake filename still found in app.js'
+  );
+
+  check(
+    'PDF Materi: getSafeModulePdfUrl menerima URL https:// (dan loopback lokal) serta menolak nama file mentah, http eksternal, mp4, dan skema berbahaya',
+    AppHelpers.getSafeModulePdfUrl('https://cdn.example.org/modul/bab-1.pdf') === 'https://cdn.example.org/modul/bab-1.pdf' &&
+      AppHelpers.getSafeModulePdfUrl('https://drive.google.com/file/d/abc123/view?usp=sharing') ===
+        'https://drive.google.com/file/d/abc123/view?usp=sharing' &&
+      AppHelpers.getSafeModulePdfUrl('http://127.0.0.1:25421/storage/v1/object/public/module-pdfs/bab-1.pdf') ===
+        'http://127.0.0.1:25421/storage/v1/object/public/module-pdfs/bab-1.pdf' &&
+      AppHelpers.getSafeModulePdfUrl('') === '' &&
+      AppHelpers.getSafeModulePdfUrl(null) === '' &&
+      AppHelpers.getSafeModulePdfUrl('Modul_AKL.pdf') === '' &&
+      AppHelpers.getSafeModulePdfUrl('Modul_Bab_1_AKL.pdf') === '' &&
+      AppHelpers.getSafeModulePdfUrl('/modul/bab-1.pdf') === '' &&
+      AppHelpers.getSafeModulePdfUrl('http://insecure.example.org/bab-1.pdf') === '' &&
+      AppHelpers.getSafeModulePdfUrl('javascript:alert(1)') === '' &&
+      AppHelpers.getSafeModulePdfUrl('data:application/pdf;base64,JVBERi0x') === '' &&
+      AppHelpers.getSafeModulePdfUrl('blob:https://example.org/123') === '' &&
+      AppHelpers.getSafeModulePdfUrl('file:///C:/secret.pdf') === '' &&
+      AppHelpers.getSafeModulePdfUrl('https://user:pass@example.invalid/bab-1.pdf') === '' &&
+      AppHelpers.getSafeModulePdfUrl('https://cdn.example.org/video.mp4') === '',
+    'getSafeModulePdfUrl validation mismatch'
+  );
+
+  // Uji render Materi + Admin Tab 3 + downloadModulePdf pada modul TANPA PDF asli (pdf_url null/nama file palsu, pdf_content null, video_chapters [])
+  let pdfTestInsertedPayloads = [];
+  const pdfMockClient = {
+    rpc: () => Promise.resolve({ data: null, error: null }),
+    auth: {
+      getSession: () =>
+        Promise.resolve({
+          data: { session: { user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', email: 'admin-pdf@example.invalid' } } },
+        }),
+    },
+    from: (table) => ({
+      select: () => {
+        if (table === 'users') {
+          return {
+            eq: () => ({
+              maybeSingle: () =>
+                Promise.resolve({
+                  data: {
+                    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                    email: 'admin-pdf@example.invalid',
+                    full_name: 'Admin PDF',
+                    role: 'admin',
+                    is_onboarded: true,
+                  },
+                  error: null,
+                }),
+            }),
+          };
+        }
+        if (table === 'user_module_progress') return { eq: () => Promise.resolve({ data: [], error: null }) };
+        if (table === 'learning_modules') {
+          return {
+            eq: () => ({
+              order: () =>
+                Promise.resolve({
+                  data: [
+                    {
+                      id: 'mod-no-pdf',
+                      topic_id: 'bab-1',
+                      track: 'kelas_x',
+                      track_label: 'Bab 1',
+                      chapter_order: 1,
+                      title: 'Bab 1: Tanpa PDF Asli',
+                      description: 'Modul tanpa pdf_url valid',
+                      pdf_filename: 'Modul_AKL.pdf',
+                      pdf_url: null,
+                      content_markdown: '',
+                      pdf_content: null,
+                      youtube_video_id: 'dQw4w9WgXcQ',
+                      video_chapters: [],
+                      xp_reward: 20,
+                      is_published: true,
+                    },
+                    {
+                      id: 'mod-fake-filename',
+                      topic_id: 'bab-2',
+                      track: 'kelas_x',
+                      track_label: 'Bab 2',
+                      chapter_order: 2,
+                      title: 'Bab 2: Nama File Mentah',
+                      description: 'Modul lama berisi nama file saja di pdf_url',
+                      pdf_filename: 'Modul_Bab_2_AKL.pdf',
+                      pdf_url: 'Modul_Bab_2_AKL.pdf',
+                      content_markdown: '## Ringkasan Bab 2',
+                      pdf_content: null,
+                      youtube_video_id: 'dQw4w9WgXcQ',
+                      video_chapters: [],
+                      xp_reward: 20,
+                      is_published: true,
+                    },
+                  ],
+                  error: null,
+                }),
+            }),
+          };
+        }
+        return Promise.resolve({ data: [], error: null });
+      },
+      insert: (payload) => {
+        pdfTestInsertedPayloads.push(payload);
+        return {
+          select: () => ({
+            single: () => Promise.resolve({ data: { id: `mod-pdf-ins-${pdfTestInsertedPayloads.length}`, ...payload }, error: null }),
+          }),
+        };
+      },
+    }),
+  };
+
+  const pdfApp = loadAppHelpers({
+    pathname: '/materi',
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          email: 'admin-pdf@example.invalid',
+          full_name: 'Admin PDF',
+          role: 'admin',
+          is_onboarded: true,
+        },
+        currentView: 'materi',
+        studyModeTab: 'baca',
+      }),
+    },
+    mockSupabaseClient: pdfMockClient,
+  });
+  const pdfFormAttrs = new Map();
+  let pdfInputFocused = false;
+  const pdfFormInputs = new Map([
+    ['new-mod-order', { value: '3' }],
+    ['new-mod-topic-id', { value: 'bab-3' }],
+    ['new-mod-title', { value: 'Jurnal Penyesuaian' }],
+    ['new-mod-desc', { value: 'Deskripsi Bab 3' }],
+    ['new-mod-markdown', { value: '## Ringkasan Bab 3' }],
+    [
+      'new-mod-pdf',
+      {
+        value: '',
+        setAttribute: (k, v) => pdfFormAttrs.set(k, String(v)),
+        removeAttribute: (k) => pdfFormAttrs.delete(k),
+        focus: () => {
+          pdfInputFocused = true;
+        },
+      },
+    ],
+    ['new-mod-yt', { value: 'https://youtu.be/dQw4w9WgXcQ' }],
+  ]);
+  const origPdfGetEl = pdfApp.__sandbox.document.getElementById;
+  pdfApp.__sandbox.document.getElementById = (id) => pdfFormInputs.get(id) || origPdfGetEl(id);
+
+  pdfApp.init();
+  await new Promise((r) => setTimeout(r, 15));
+  const noPdfMateriHtml = pdfApp.__mainEl.innerHTML;
+  pdfApp.downloadModulePdf('mod-no-pdf');
+  pdfApp.downloadModulePdf('mod-fake-filename');
+  const anchorsWhenNoPdf = pdfApp.__createdElements.filter((el) => el.tagName === 'A');
+
+  pdfApp.navigate('admin');
+  pdfApp.setAdminTab('modules');
+  const noPdfAdminHtml = pdfApp.__mainEl.innerHTML;
+
+  check(
+    'PDF Materi (tanpa PDF asli / pdf_content null / video_chapters kosong): semua tombol unduh disembunyikan, tidak crash, tidak ada Blob/anchor, dan Admin Tab 3 menampilkan Tidak ada PDF',
+    !noPdfMateriHtml.includes('data-action="download-module-pdf"') &&
+      !noPdfMateriHtml.includes('Buka / Unduh PDF') &&
+      noPdfMateriHtml.includes('Ringkasan materi belum tersedia untuk bab ini.') &&
+      anchorsWhenNoPdf.length === 0 &&
+      pdfApp.__getCreateObjectUrlCalls() === 0 &&
+      noPdfAdminHtml.includes('Tidak ada PDF') &&
+      !noPdfAdminHtml.includes('Modul_AKL.pdf') &&
+      !noPdfAdminHtml.includes('Modul_Bab_2_AKL.pdf'),
+    `anchors=${anchorsWhenNoPdf.length} objUrls=${pdfApp.__getCreateObjectUrlCalls()}`
+  );
+
+  // Uji modul DENGAN PDF asli (https://...): semua 3 tombol tampil & downloadModulePdf membuka URL asli dengan rel=noopener noreferrer tanpa createObjectURL
+  const realPdfUrl = 'https://cdn.example.org/modul/Bab%201%20Persamaan.pdf';
+  pdfApp.__sandbox.window.CLUB_AKL_DATA.learningModules = [
+    {
+      id: 'mod-real-pdf',
+      topic_id: 'bab-1',
+      track: 'kelas_x',
+      track_label: 'Bab 1',
+      chapter_order: 1,
+      title: 'Bab 1: Dengan PDF Asli',
+      description: 'Punya tautan PDF valid',
+      pdf_filename: 'Bab 1 Persamaan.pdf',
+      pdf_url: realPdfUrl,
+      content_markdown: '## Materi Bab 1',
+      pdf_content: null,
+      youtube_video_id: 'dQw4w9WgXcQ',
+      video_chapters: [],
+      xp_reward: 20,
+    },
+  ];
+  pdfApp.navigate('materi');
+  pdfApp.openModuleWorkspace('mod-real-pdf', 'baca');
+  const withPdfMateriHtml = pdfApp.__mainEl.innerHTML;
+  const downloadBtnCount = (withPdfMateriHtml.match(/data-action="download-module-pdf"/g) || []).length;
+
+  pdfApp.downloadModulePdf('mod-real-pdf');
+  const openedAnchors = pdfApp.__createdElements.filter((el) => el.tagName === 'A');
+  const openedA = openedAnchors[0];
+
+  pdfApp.navigate('admin');
+  pdfApp.setAdminTab('modules');
+  const withPdfAdminHtml = pdfApp.__mainEl.innerHTML;
+
+  check(
+    'PDF Materi (dengan PDF asli): 3 tombol unduh tampil, downloadModulePdf membuka pdf_url asli (target=_blank, rel=noopener noreferrer) tanpa createObjectURL, dan Admin Tab 3 menampilkan link PDF',
+    downloadBtnCount === 3 &&
+      openedAnchors.length === 1 &&
+      openedA?.href === realPdfUrl &&
+      openedA?.target === '_blank' &&
+      openedA?.rel === 'noopener noreferrer' &&
+      openedA?.clicked === true &&
+      openedA?.removed === true &&
+      pdfApp.__getCreateObjectUrlCalls() === 0 &&
+      withPdfAdminHtml.includes(`href="${realPdfUrl}"`) &&
+      withPdfAdminHtml.includes('rel="noopener noreferrer"'),
+    `btnCount=${downloadBtnCount} anchors=${openedAnchors.length} href=${openedA?.href} objUrls=${pdfApp.__getCreateObjectUrlCalls()}`
+  );
+
+  // Uji modal tambah bab, handleModuleDocUpload (ekstrak Markdown saja tanpa mengisi #new-mod-pdf), dan validasi submitNewModuleForm
+  pdfApp.openAddModuleModal();
+  const pdfModalHtml = pdfApp.__modalEl.innerHTML;
+  const pdfInputTagMatch = pdfModalHtml.match(/<input[^>]*id="new-mod-pdf"[^>]*>/);
+  const pdfInputTag = pdfInputTagMatch ? pdfInputTagMatch[0] : '';
+
+  pdfFormInputs.get('new-mod-pdf').value = '';
+  await pdfApp.handleModuleDocUpload({
+    target: {
+      value: '',
+      files: [{ name: 'Ringkasan_Bab_3.txt', text: async () => 'Isi ringkasan asli dari file lokal.' }],
+    },
+  });
+  const mdAfterExtract = pdfFormInputs.get('new-mod-markdown').value;
+  const pdfAfterExtract = pdfFormInputs.get('new-mod-pdf').value;
+
+  // 1) Tolak nama file mentah 'Bab3.pdf'
+  pdfFormInputs.get('new-mod-pdf').value = 'Bab3.pdf';
+  await pdfApp.submitNewModuleForm({ preventDefault: () => {} });
+  const rejectedPlainFilename =
+    pdfTestInsertedPayloads.length === 0 && pdfFormAttrs.get('aria-invalid') === 'true' && pdfInputFocused === true;
+
+  // 2) Terima input kosong -> pdf_url: null, pdf_filename: ''
+  pdfFormInputs.get('new-mod-pdf').value = '';
+  await pdfApp.submitNewModuleForm({ preventDefault: () => {} });
+  const emptyPdfPayload = pdfTestInsertedPayloads[0] || null;
+
+  // 3) Terima URL https:// valid -> pdf_url tersimpan & pdf_filename dari segmen URL
+  pdfFormInputs.get('new-mod-pdf').value = 'https://cdn.example.org/modul/bab-3-penyesuaian.pdf';
+  await pdfApp.submitNewModuleForm({ preventDefault: () => {} });
+  const validPdfPayload = pdfTestInsertedPayloads[1] || null;
+
+  check(
+    'PDF Materi (Admin Modal & Upload): #new-mod-pdf opsional kosong, ekstrak dokumen tidak mengisi #new-mod-pdf, submit menolak nama file mentah dan menyimpan null atau URL https:// valid',
+    pdfInputTag.includes('type="url"') &&
+      pdfInputTag.includes('value=""') &&
+      !pdfInputTag.includes('required') &&
+      pdfModalHtml.includes('tidak diunggah ke server') &&
+      mdAfterExtract.includes('Isi ringkasan asli dari file lokal.') &&
+      pdfAfterExtract === '' &&
+      rejectedPlainFilename &&
+      emptyPdfPayload?.pdf_url === null &&
+      emptyPdfPayload?.pdf_filename === '' &&
+      validPdfPayload?.pdf_url === 'https://cdn.example.org/modul/bab-3-penyesuaian.pdf' &&
+      validPdfPayload?.pdf_filename === 'bab-3-penyesuaian.pdf' &&
+      !pdfFormAttrs.has('aria-invalid'),
+    `rejected=${rejectedPlainFilename} empty=${JSON.stringify(emptyPdfPayload)} valid=${JSON.stringify(validPdfPayload)}`
+  );
 
   const parsedNoKey = AppHelpers.parseRawDocumentTextToQuestions(
     '1. Akun kas bersaldo normal di sisi?\nA. Debit\nB. Kredit\nC. Neraca\nD. Beban\nE. Modal',
@@ -1346,6 +1666,60 @@ try {
       stuAllUsers.json.length === 1 &&
       stuAllUsers.json[0].id === stu1Id,
     `bankRange=${stuBankRange} items=${stuItemsRes.text} quiz=${stuQuizHistRes.text} attempts=${stuAllAttempts.text} users=${stuAllUsers.text}`
+  );
+
+  // 2i. PDF Materi (Live DB tanpa migration): Admin bisa menyimpan modul tanpa PDF (pdf_url=null, pdf_filename='') maupun dengan URL PDF asli
+  const admModNoPdf = await req(`${API_URL}/rest/v1/learning_modules`, {
+    method: 'POST',
+    headers: { ...admHeaders, Prefer: 'return=representation' },
+    body: {
+      id: `mod-${runTag}-nopdf`,
+      topic_id: 'bab-nopdf',
+      title: 'Bab 3: Tanpa PDF',
+      description: 'Modul hanya Markdown + Video',
+      track: 'kelas_x',
+      track_label: 'Bab 3',
+      chapter_order: 3,
+      content_markdown: '## Ringkasan Tanpa PDF',
+      pdf_filename: '',
+      pdf_url: null,
+      youtube_video_id: 'dQw4w9WgXcQ',
+      youtube_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+      video_chapters: [],
+      xp_reward: 20,
+      is_published: true,
+    },
+  });
+  const admModWithPdf = await req(`${API_URL}/rest/v1/learning_modules`, {
+    method: 'POST',
+    headers: { ...admHeaders, Prefer: 'return=representation' },
+    body: {
+      id: `mod-${runTag}-withpdf`,
+      topic_id: 'bab-withpdf',
+      title: 'Bab 4: Dengan PDF Asli',
+      description: 'Modul dengan tautan PDF asli',
+      track: 'kelas_x',
+      track_label: 'Bab 4',
+      chapter_order: 4,
+      content_markdown: '## Ringkasan Dengan PDF',
+      pdf_filename: 'bab-4-asli.pdf',
+      pdf_url: 'https://cdn.example.org/modul/bab-4-asli.pdf',
+      youtube_video_id: 'dQw4w9WgXcQ',
+      youtube_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+      video_chapters: [],
+      xp_reward: 20,
+      is_published: true,
+    },
+  });
+  check(
+    'PDF Materi (Live DB tanpa migration): Admin INSERT learning_modules dengan pdf_url=null/pdf_filename="" dan dengan pdf_url https:// asli keduanya berhasil (201)',
+    admModNoPdf.status === 201 &&
+      admModNoPdf.json?.[0]?.pdf_url === null &&
+      admModNoPdf.json?.[0]?.pdf_filename === '' &&
+      admModWithPdf.status === 201 &&
+      admModWithPdf.json?.[0]?.pdf_url === 'https://cdn.example.org/modul/bab-4-asli.pdf' &&
+      admModWithPdf.json?.[0]?.pdf_filename === 'bab-4-asli.pdf',
+    `noPdf=${admModNoPdf.status}:${admModNoPdf.text} withPdf=${admModWithPdf.status}:${admModWithPdf.text}`
   );
 
   console.log(`\nINTEGRATION_SUMMARY: passed=${passed}, failed=${failed}`);

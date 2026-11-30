@@ -290,6 +290,13 @@ const App = (() => {
         updateStagingOption(Number(target.dataset.stagingIdx), target.dataset.optionKey || '', target.value);
       }
     });
+
+    document.addEventListener('input', (event) => {
+      const target = event.target;
+      if (target && target.id === 'new-mod-pdf' && typeof target.removeAttribute === 'function') {
+        target.removeAttribute('aria-invalid');
+      }
+    });
   }
 
   function init() {
@@ -1139,6 +1146,36 @@ const App = (() => {
     return null;
   }
 
+  function getSafeModulePdfUrl(rawInput) {
+    const val = String(rawInput || '').trim();
+    if (!val || /\.mp4($|\?)/i.test(val)) return '';
+    try {
+      const parsed = new URL(val);
+      if (parsed.username || parsed.password || !parsed.hostname) return '';
+      const isHttps = parsed.protocol === 'https:';
+      const isLocalLoopbackHttp =
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
+        (window.location?.hostname === '127.0.0.1' || window.location?.hostname === 'localhost');
+      if (!isHttps && !isLocalLoopbackHttp) return '';
+      return parsed.href;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function extractPdfLabelFromUrl(safeUrl) {
+    if (!safeUrl) return '';
+    try {
+      const parsed = new URL(safeUrl);
+      const rawSeg = parsed.pathname.split('/').filter(Boolean).pop() || '';
+      const decoded = decodeURIComponent(rawSeg).trim();
+      return decoded || parsed.hostname;
+    } catch (e) {
+      return '';
+    }
+  }
+
   function formatInlineMarkdownSafe(text) {
     return escapeHtml(text)
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -1306,6 +1343,7 @@ const App = (() => {
     const safeYtId = extractSafeYouTubeId(activeModule.youtube_url || activeModule.youtube_video_id);
     const ytStartParam = activeChapter && Number(activeChapter.seconds) > 0 ? `start=${Number(activeChapter.seconds)}&` : '';
     const topicId = activeModule.topic_id || activeModule.id;
+    const activeHasRealPdf = Boolean(getSafeModulePdfUrl(activeModule.pdf_url));
 
     return `
       <!-- Header Ringkas Daftar Bab Materi Inti -->
@@ -1329,6 +1367,7 @@ const App = (() => {
             const isDone = state.completedModuleIds.includes(mod.id);
             const isSelected = mod.id === activeModule.id;
             const modTopicId = mod.topic_id || mod.id;
+            const modHasRealPdf = Boolean(getSafeModulePdfUrl(mod.pdf_url));
             return `
               <article class="module-card ${isDone ? 'completed' : ''}" style="${isSelected ? 'border: 2px solid var(--text-primary);' : ''}">
                 <div>
@@ -1356,10 +1395,14 @@ const App = (() => {
                   </div>
 
                   <div class="module-actions-grid">
-                    <button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
-                      Unduh PDF / Cetak
-                    </button>
-                    <button type="button" class="btn btn-emerald btn-sm" data-action="start-topic-practice" data-topic-id="${escapeHtml(modTopicId)}" data-topic-title="${escapeHtml(formatChapterTitle(mod))}" data-topic-track="${escapeHtml(mod.track || 'kelas_x')}">
+                    ${
+                      modHasRealPdf
+                        ? `<button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
+                      Buka / Unduh PDF
+                    </button>`
+                        : ''
+                    }
+                    <button type="button" class="btn btn-emerald btn-sm" ${!modHasRealPdf ? 'style="grid-column: 1 / -1;"' : ''} data-action="start-topic-practice" data-topic-id="${escapeHtml(modTopicId)}" data-topic-title="${escapeHtml(formatChapterTitle(mod))}" data-topic-track="${escapeHtml(mod.track || 'kelas_x')}">
                       Latihan Bab Ini →
                     </button>
                   </div>
@@ -1390,9 +1433,13 @@ const App = (() => {
             <button type="button" class="btn ${currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('video')">
               Video Pembahasan (Hemat Kuota)
             </button>
-            <button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(activeModule.id)}">
-              Unduh PDF / Cetak
-            </button>
+            ${
+              activeHasRealPdf
+                ? `<button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(activeModule.id)}">
+              Buka / Unduh PDF
+            </button>`
+                : ''
+            }
           </div>
         </div>
 
@@ -1505,8 +1552,18 @@ const App = (() => {
   }
 
   function renderInAppPdfViewer(mod) {
-    const pdf = mod.pdf_content;
+    const pdf = mod.pdf_content && typeof mod.pdf_content === 'object' ? mod.pdf_content : null;
     const hasCustomMarkdown = Boolean(mod.content_markdown && String(mod.content_markdown).trim());
+    const hasRealPdf = Boolean(getSafeModulePdfUrl(mod.pdf_url));
+    const hasStructuredSections = Boolean(pdf && Array.isArray(pdf.sections) && pdf.sections.length > 0);
+    const hasStructuredLedger = Boolean(pdf && Array.isArray(pdf.ledger_headers) && Array.isArray(pdf.ledger_rows));
+    const hasStructuredCaseStudy = Boolean(
+      pdf &&
+        pdf.case_study &&
+        Array.isArray(pdf.case_study.table_headers) &&
+        Array.isArray(pdf.case_study.table_rows)
+    );
+    const hasStructuredContent = hasStructuredSections || hasStructuredLedger || hasStructuredCaseStudy;
 
     return `
       <div class="markdown-reader-sheet">
@@ -1518,15 +1575,19 @@ const App = (() => {
             <h3 style="font-size: 1.15rem; margin-top: 3px;">${escapeHtml(mod.title)}</h3>
             ${pdf?.competency ? `<div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">${escapeHtml(pdf.competency)}</div>` : ''}
           </div>
-          <button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
-            Unduh PDF / Cetak
-          </button>
+          ${
+            hasRealPdf
+              ? `<button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
+            Buka / Unduh PDF
+          </button>`
+              : ''
+          }
         </div>
 
         ${hasCustomMarkdown ? renderSafeAccountingMarkdown(mod.content_markdown) : ''}
 
         ${
-          !hasCustomMarkdown && pdf
+          !hasCustomMarkdown && hasStructuredContent
             ? `
           ${(pdf.sections || [])
             .map(
@@ -1545,7 +1606,7 @@ const App = (() => {
             .join('')}
 
           ${
-            pdf.ledger_headers
+            hasStructuredLedger
               ? `
             <div style="font-weight: 800; font-size: 0.88rem; margin-top: 14px; margin-bottom: 6px;">
               ${escapeHtml(pdf.ledger_title)}
@@ -1580,7 +1641,7 @@ const App = (() => {
           }
 
           ${
-            pdf.case_study
+            hasStructuredCaseStudy
               ? `
             <div style="font-weight: 800; font-size: 0.88rem; margin-top: 18px; margin-bottom: 6px;">
               ${escapeHtml(pdf.case_study.title)}
@@ -1609,7 +1670,9 @@ const App = (() => {
               : ''
           }
         `
-            : ''
+            : !hasCustomMarkdown
+              ? `<p style="font-size: 0.88rem; color: var(--text-secondary);">Ringkasan materi belum tersedia untuk bab ini.</p>`
+              : ''
         }
       </div>
     `;
@@ -1656,40 +1719,19 @@ const App = (() => {
   function downloadModulePdf(modId) {
     const mod = window.CLUB_AKL_DATA.learningModules.find((m) => m.id === modId);
     if (!mod) return;
-    const pdf = mod.pdf_content || {};
-    const chapters = Array.isArray(mod.video_chapters)
-      ? mod.video_chapters.filter((ch) => ch && ch.time && ch.title)
-      : [];
-    const lines = [
-      '========================================================================',
-      'CLUB AKL — PROGRAM KEAHLIAN AKUNTANSI & KEUANGAN LEMBAGA (SMK PL TARCISIUS)',
-      pdf.subtitle || mod.track_label || 'MODUL RINGKASAN MATERI AKUNTANSI',
-      '========================================================================',
-      `Judul Modul : ${mod.title || ''}`,
-      ...(pdf.competency ? [`Kompetensi  : ${pdf.competency}`] : []),
-      `Reward      : +${mod.xp_reward || 20} XP`,
-      '',
-      ...(mod.content_markdown ? [String(mod.content_markdown), ''] : []),
-      ...(Array.isArray(pdf.sections)
-        ? pdf.sections.map((s) => `${s.heading}\n${s.body}\n${s.formula ? `Rumus: ${s.formula}\n` : ''}`)
-        : []),
-      ...(Array.isArray(pdf.ledger_headers) && Array.isArray(pdf.ledger_rows)
-        ? [`--- ${pdf.ledger_title || 'Tabel Jurnal'} ---`, pdf.ledger_headers.join(' | '), ...pdf.ledger_rows.map((r) => r.join(' | ')), '']
-        : []),
-      ...(chapters.length > 0
-        ? ['Daftar Chapter Video Pembahasan:', ...chapters.map((c) => `[${c.time}] ${c.title}${c.summary ? ` — ${c.summary}` : ''}`)]
-        : [])
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
+    const safePdfUrl = getSafeModulePdfUrl(mod.pdf_url);
+    if (!safePdfUrl) {
+      showToast('File PDF asli tidak tersedia untuk modul ini.');
+      return;
+    }
     const a = document.createElement('a');
-    a.href = url;
-    a.download = mod.pdf_filename || 'Modul_AKL.pdf';
+    a.href = safePdfUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
-    showToast(`Mengunduh ${mod.pdf_filename || 'Modul_AKL.pdf'}...`);
+    showToast('Membuka file PDF materi...');
   }
 
   async function claimModuleCompletion(modId) {
@@ -4208,12 +4250,18 @@ const App = (() => {
               ${
                 orderedModules.length > 0
                   ? orderedModules
-                      .map(
-                        (m, idx) => `
+                      .map((m, idx) => {
+                        const safePdfUrl = getSafeModulePdfUrl(m.pdf_url);
+                        const pdfLabel = m.pdf_filename || extractPdfLabelFromUrl(safePdfUrl) || 'Buka PDF';
+                        return `
                   <tr>
                     <td><span class="badge badge-monochrome tabular-nums">Bab ${m.chapter_order || idx + 1}</span></td>
                     <td style="font-weight: 700;">${escapeHtml(formatChapterTitle(m))}</td>
-                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">${escapeHtml(m.pdf_filename || '–')}</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">${
+                      safePdfUrl
+                        ? `<a href="${escapeHtml(safePdfUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent-emerald); text-decoration: underline;">${escapeHtml(pdfLabel)} ↗</a>`
+                        : '<span style="color: var(--text-secondary);">Tidak ada PDF</span>'
+                    }</td>
                     <td style="font-family: var(--font-mono); font-size: 0.78rem;">${
                       m.youtube_video_id
                         ? `ID: ${escapeHtml(m.youtube_video_id)}${Array.isArray(m.video_chapters) && m.video_chapters.length > 0 ? ` (${m.video_chapters.length} chapter)` : ''}`
@@ -4226,8 +4274,8 @@ const App = (() => {
                       </button>
                     </td>
                   </tr>
-                `
-                      )
+                `;
+                      })
                       .join('')
                   : `
                   <tr>
@@ -4569,24 +4617,31 @@ const App = (() => {
     const applyModulesRows = (data) => {
       if (!Array.isArray(data)) return;
       const mappedList = data
-        .map((row) => ({
-          id: row.id,
-          topic_id: row.topic_id || row.id,
-          track: row.track || 'kelas_x',
-          track_label: row.track_label || `Bab ${row.chapter_order || 1}`,
-          chapter_order: Number(row.chapter_order) || 1,
-          title: row.title,
-          description: row.description,
-          pdf_filename: row.pdf_filename || row.pdf_url || 'Modul_AKL.pdf',
-          pdf_url: row.pdf_url || row.pdf_filename || '',
-          youtube_video_id: extractSafeYouTubeId(row.youtube_url || row.youtube_video_id) || row.youtube_video_id,
-          youtube_url: row.youtube_url || '',
-          content_markdown: row.content_markdown || '',
-          video_title: row.title,
-          xp_reward: row.xp_reward || 20,
-          video_chapters: Array.isArray(row.video_chapters) ? row.video_chapters : [],
-          pdf_content: row.pdf_content || null
-        }))
+        .map((row) => {
+          const safePdfUrl = getSafeModulePdfUrl(row.pdf_url);
+          const rawPdfName = String(row.pdf_filename || '').trim();
+          const safePdfFilename = safePdfUrl
+            ? (rawPdfName && rawPdfName !== 'Modul_AKL.pdf' ? rawPdfName : extractPdfLabelFromUrl(safePdfUrl))
+            : '';
+          return {
+            id: row.id,
+            topic_id: row.topic_id || row.id,
+            track: row.track || 'kelas_x',
+            track_label: row.track_label || `Bab ${row.chapter_order || 1}`,
+            chapter_order: Number(row.chapter_order) || 1,
+            title: row.title,
+            description: row.description,
+            pdf_filename: safePdfFilename,
+            pdf_url: safePdfUrl,
+            youtube_video_id: extractSafeYouTubeId(row.youtube_url || row.youtube_video_id) || row.youtube_video_id,
+            youtube_url: row.youtube_url || '',
+            content_markdown: row.content_markdown || '',
+            video_title: row.title,
+            xp_reward: row.xp_reward || 20,
+            video_chapters: Array.isArray(row.video_chapters) ? row.video_chapters : [],
+            pdf_content: row.pdf_content || null
+          };
+        })
         .sort((a, b) => a.chapter_order - b.chapter_order);
 
       window.CLUB_AKL_DATA.learningModules = mappedList;
@@ -5227,8 +5282,11 @@ Utang Dagang | — | 19.200.000</textarea>
             </div>
 
             <div style="background: var(--bg-subtle); border: 1px dashed var(--border-strong); padding: 12px; border-radius: 10px;">
-              <label class="form-label">Ekstrak Otomatis Dokumen Word (.docx) / PDF ke Ringkasan Markdown:</label>
-              <input type="file" accept=".docx,.pdf,.md,.txt" class="form-input" onchange="App.handleModuleDocUpload(event)" />
+              <label class="form-label" for="new-mod-doc-extract">Ekstrak Teks Dokumen (.docx / .pdf / .md / .txt) ke Markdown:</label>
+              <input type="file" id="new-mod-doc-extract" accept=".docx,.pdf,.md,.txt" class="form-input" onchange="App.handleModuleDocUpload(event)" aria-describedby="new-mod-doc-help" />
+              <div id="new-mod-doc-help" style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 6px;">
+                Hanya mengekstrak teks ke kolom Markdown di bawah. File dokumen tidak diunggah ke server.
+              </div>
             </div>
 
             <div>
@@ -5244,12 +5302,15 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
 
             <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div>
-                <label class="form-label" for="new-mod-pdf">URL / Nama File PDF (Unduhan Sekunder):</label>
-                <input type="text" id="new-mod-pdf" class="form-input" value="Modul_Bab_${nextOrder}_AKL.pdf" required />
+                <label class="form-label" for="new-mod-pdf">Tautan File PDF Asli (Opsional):</label>
+                <input type="url" id="new-mod-pdf" name="pdf_url" class="form-input" value="" placeholder="https://.../modul.pdf" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="new-mod-pdf-help" />
+                <div id="new-mod-pdf-help" style="font-size: 0.74rem; color: var(--text-secondary); margin-top: 4px;">
+                  Kosongkan jika tidak ada PDF asli (tombol unduh disembunyikan). Wajib tautan <code>https://</code>.
+                </div>
               </div>
               <div>
                 <label class="form-label" for="new-mod-yt">URL / ID YouTube Unlisted (Bukan .mp4):</label>
-                <input type="text" id="new-mod-yt" class="form-input" value="" placeholder="https://youtu.be/... atau ID video YouTube (11 karakter)" required />
+                <input type="text" id="new-mod-yt" class="form-input" value="" placeholder="https://youtu.be/... atau ID video YouTube (11 karakter)" autocorrect="off" autocapitalize="none" spellcheck="false" required />
               </div>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
@@ -5286,14 +5347,10 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       }
 
       const mdEl = document.getElementById('new-mod-markdown');
-      const pdfNameEl = document.getElementById('new-mod-pdf');
       if (mdEl && extracted.trim()) {
         mdEl.value = `## ${file.name.replace(/\.[^.]+$/, '')}\n\n${extracted.trim()}`;
       }
-      if (pdfNameEl) {
-        pdfNameEl.value = file.name.endsWith('.pdf') ? file.name : `${file.name.replace(/\.[^.]+$/, '')}.pdf`;
-      }
-      showToast(`Konten "${file.name}" berhasil diekstrak ke format bacaan Markdown responsif.`);
+      showToast(`Teks dari "${file.name}" diekstrak ke Markdown (file tidak diunggah ke server).`);
     } catch (err) {
       showToast('Gagal mengekstrak teks dokumen modul.');
     }
@@ -5315,12 +5372,29 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     const title = /^bab\s*\d+/i.test(rawTitle) ? rawTitle : `Bab ${chapterOrder}: ${rawTitle}`;
     const desc = document.getElementById('new-mod-desc').value.trim();
     const contentMarkdown = document.getElementById('new-mod-markdown').value.trim();
-    const pdf = document.getElementById('new-mod-pdf').value.trim();
+    const pdfInputEl = document.getElementById('new-mod-pdf');
+    const rawPdfUrl = pdfInputEl ? pdfInputEl.value.trim() : '';
     const rawYt = document.getElementById('new-mod-yt').value.trim();
 
-    if (/\.mp4($|\?)/i.test(rawYt) || /\.mp4($|\?)/i.test(pdf)) {
+    if (/\.mp4($|\?)/i.test(rawYt) || /\.mp4($|\?)/i.test(rawPdfUrl)) {
       showToast('Ditolak: Penyimpanan file video .mp4 statis dilarang (03-mobile-accounting-ui.md). Gunakan YouTube Unlisted.');
       return;
+    }
+
+    let safePdfUrl = '';
+    if (rawPdfUrl) {
+      safePdfUrl = getSafeModulePdfUrl(rawPdfUrl);
+      if (!safePdfUrl) {
+        if (pdfInputEl) {
+          if (typeof pdfInputEl.setAttribute === 'function') pdfInputEl.setAttribute('aria-invalid', 'true');
+          if (typeof pdfInputEl.focus === 'function') pdfInputEl.focus();
+        }
+        showToast('Tautan PDF tidak valid. Masukkan URL https:// yang valid atau kosongkan jika modul tidak memiliki PDF asli.');
+        return;
+      }
+    }
+    if (pdfInputEl && typeof pdfInputEl.removeAttribute === 'function') {
+      pdfInputEl.removeAttribute('aria-invalid');
     }
 
     const safeYtId = extractSafeYouTubeId(rawYt);
@@ -5332,6 +5406,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     const track = 'kelas_x';
     const chapterLabel = `Bab ${chapterOrder}`;
     const youtubeEmbedUrl = `https://www.youtube-nocookie.com/embed/${safeYtId}`;
+    const safePdfFilename = safePdfUrl ? extractPdfLabelFromUrl(safePdfUrl) : '';
 
     const { data: insertedRow, error } = await supabaseClient
       .from('learning_modules')
@@ -5343,8 +5418,8 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
         track_label: chapterLabel,
         chapter_order: chapterOrder,
         content_markdown: contentMarkdown,
-        pdf_filename: pdf,
-        pdf_url: pdf,
+        pdf_filename: safePdfFilename,
+        pdf_url: safePdfUrl || null,
         youtube_video_id: safeYtId,
         youtube_url: youtubeEmbedUrl,
         video_chapters: [],
@@ -5360,6 +5435,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       return;
     }
 
+    const insertedSafePdfUrl = getSafeModulePdfUrl(insertedRow.pdf_url);
     const newMod = {
       id: insertedRow.id,
       topic_id: insertedRow.topic_id || insertedRow.id,
@@ -5369,8 +5445,8 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       title: insertedRow.title,
       description: insertedRow.description,
       content_markdown: insertedRow.content_markdown,
-      pdf_filename: insertedRow.pdf_url,
-      pdf_url: insertedRow.pdf_url,
+      pdf_filename: insertedSafePdfUrl ? (insertedRow.pdf_filename || safePdfFilename) : '',
+      pdf_url: insertedSafePdfUrl,
       youtube_video_id: safeYtId,
       youtube_url: youtubeEmbedUrl,
       video_title: insertedRow.title,
@@ -5537,6 +5613,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     openModuleWorkspace,
     setStudyModeTab,
     jumpToVideoChapter,
+    getSafeModulePdfUrl,
     downloadModulePdf,
     claimModuleCompletion,
     startDailyQuiz,
