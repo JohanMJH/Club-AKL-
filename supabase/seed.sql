@@ -1,0 +1,26 @@
+-- =============================================================================
+-- CLUB AKL — LOCAL SEED FILE (TANPA DATA PRIBADI / TANPA EMAIL DI REPO)
+-- =============================================================================
+-- Dipanggil otomatis oleh `supabase db reset` sesuai supabase/config.jsonc.
+-- DILARANG menaruh alamat email pribadi atau data siswa nyata di file ini.
+--
+-- Cara Seed Admin Pertama Tanpa Menyimpan Email di Repo (Tanpa butuh psql native di Windows):
+-- 1) Di PowerShell memakai psql di dalam kontainer Docker Supabase lokal (pipe via stdin agar variabel :'admin_email' diekspansi):
+--    $env:FIRST_ADMIN_EMAIL = "admin@contoh.sch.id"
+--    @"
+--    INSERT INTO private.admin_emails (email)
+--    VALUES (LOWER(TRIM(:'admin_email')))
+--    ON CONFLICT (email) DO NOTHING;
+--    UPDATE public.users
+--    SET role = 'admin', is_onboarded = TRUE
+--    WHERE LOWER(email) = LOWER(TRIM(:'admin_email'));
+--    "@ | docker exec -i supabase_db_club-akl-portal psql -U postgres -d postgres -v ON_ERROR_STOP=1 -v admin_email="$env:FIRST_ADMIN_EMAIL"
+--
+-- 2) Atau lewat SQL Editor di Supabase Studio lokal (bila diaktifkan) menggunakan email Anda sendiri
+--    tanpa menulis email ke berkas Git mana pun.
+--
+-- 3) Atau melalui secret runtime Edge Function `google-auth-exchange` di luar Git:
+--    Simpan `ADMIN_EMAILS=...` pada `supabase/.env.local` (sudah di-ignore Git).
+-- =============================================================================
+
+SELECT 1;

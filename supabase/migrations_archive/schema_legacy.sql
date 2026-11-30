@@ -154,12 +154,8 @@ RETURNS TRIGGER AS $$
 DECLARE
   assigned_role TEXT := 'student';
 BEGIN
-  -- Whitelist Email Guru / Mentor otomatis menjadi admin (FR-AUTH-03)
-  IF NEW.email IN ('kaprodi.akl@smkpltarcisius.sch.id') THEN
-    assigned_role := 'super_admin';
-  ELSIF NEW.email IN ('hendra.wijaya@smkpltarcisius.sch.id', 'guru.akuntansi@smkpltarcisius.sch.id') THEN
-    assigned_role := 'admin';
-  END IF;
+  -- [DIARSIPKAN & DISANITASI] Daftar email pribadi/institusi dihapus dari kontrol versi.
+  -- Penetapan admin pada skema aktif menggunakan tabel privat private.admin_emails.
 
   INSERT INTO public.users (
     id,

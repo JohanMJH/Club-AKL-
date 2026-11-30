@@ -14,9 +14,8 @@ CREATE TABLE IF NOT EXISTS private.admin_emails (
 );
 REVOKE ALL ON TABLE private.admin_emails FROM PUBLIC, anon, authenticated;
 
-INSERT INTO private.admin_emails (email)
-VALUES ('manueljovan83@gmail.com')
-ON CONFLICT (email) DO NOTHING;
+-- [DIARSIPKAN & DISANITASI] Email admin pribadi dihapus dari kontrol versi.
+-- Seed admin pertama dilakukan di luar repo melalui variabel lingkungan (lihat supabase/seed.sql).
 
 UPDATE public.users SET role = 'admin' WHERE role = 'super_admin';
 ALTER TABLE public.users ALTER COLUMN role SET DEFAULT 'student';

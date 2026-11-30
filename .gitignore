@@ -7,3 +7,6 @@ Thumbs.db
 # Local environment secrets (if any)
 .env
 .env.local
+
+# Local database audit dumps & query exports (do not commit)
+_audit/
