@@ -30,6 +30,7 @@ const App = (() => {
     },
     // Daily Quiz State (FR-QUIZ-01 s.d. FR-QUIZ-05)
     quizSession: {
+      attemptId: null,
       status: 'idle', // 'idle' | 'in_progress' | 'submitted'
       isPreviewMode: false,
       startedAt: null,
@@ -47,6 +48,7 @@ const App = (() => {
     // Admin CMS & Multi-Doc Parser State (BAB 3.5)
     adminTab: 'parser', // 'parser' | 'schedule' | 'modules' | 'rbac'
     parserPipelineStep: 1, // 1..5
+    stagingTargetBank: 'question_bank', // 'question_bank' | 'practice_questions'
     activeBatchMeta: null,
     stagingQuestions: [],
     showRawJsonModal: false,
@@ -64,6 +66,8 @@ const App = (() => {
   let isAuthChecking = false;
   let isModulesLoading = false;
   let isLeaderboardLoading = false;
+  let adminStudents = [];
+  let isAdminStudentsLoading = false;
 
   // ==========================================================================
   // LIGHTWEIGHT STALE-WHILE-REVALIDATE (SWR) CLIENT CACHE & OFFLINE STORAGE
@@ -228,7 +232,7 @@ const App = (() => {
     // Register Service Worker for PWA (App Shell + Stale-While-Revalidate Offline)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=9.1', { updateViaCache: 'none' })
+        .register('./sw.js?v=9.2', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -327,6 +331,38 @@ const App = (() => {
     const now = new Date(syncedNowMs);
     const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
     return new Date(utcMs + 7 * 3600000);
+  }
+
+  function getWibDateIso() {
+    const d = getWibDateObj();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function getEffectiveActiveStreak(user) {
+    if (!user) return 0;
+    const rawStreak = Math.max(0, Number(user.current_streak || 0));
+    if (rawStreak <= 0 || !user.last_quiz_date) return 0;
+    const todayParts = getWibDateIso().split('-').map(Number);
+    const lastParts = String(user.last_quiz_date).slice(0, 10).split('-').map(Number);
+    if (lastParts.length !== 3 || lastParts.some(Number.isNaN)) return 0;
+    const todayUtc = Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2]);
+    const lastUtc = Date.UTC(lastParts[0], lastParts[1] - 1, lastParts[2]);
+    const gapDays = Math.round((todayUtc - lastUtc) / 86400000);
+    if (gapDays <= 1) return rawStreak;
+    if (gapDays === 2 && Number(user.streak_freezes || 0) > 0) return rawStreak;
+    return 0;
+  }
+
+  function countValidPackageAnswers(questions, answersMap) {
+    if (!Array.isArray(questions) || !answersMap) return 0;
+    const validOpts = new Set(['A', 'B', 'C', 'D', 'E']);
+    return questions.reduce((acc, q) => {
+      const ans = String(answersMap[q.id] ?? '').trim().toUpperCase();
+      return acc + (validOpts.has(ans) ? 1 : 0);
+    }, 0);
   }
 
   async function syncServerClock() {
@@ -490,6 +526,9 @@ const App = (() => {
     if (view === 'kuis') {
       state.quizMode = 'daily';
     }
+    if (view === 'admin' && state.adminTab === 'rbac') {
+      fetchAdminStudentsFromSupabase();
+    }
     state.currentView = view;
     updateBrowserUrlForView(view, false);
     saveState();
@@ -615,7 +654,7 @@ const App = (() => {
       const isAdminUser = state.currentUser.role === 'admin';
       if (streakPill) {
         streakPill.style.display = isAdminUser ? 'none' : 'inline-flex';
-        document.getElementById('header-streak-val').textContent = `${state.currentUser.current_streak || 0} Hari`;
+        document.getElementById('header-streak-val').textContent = `${getEffectiveActiveStreak(state.currentUser)} Hari`;
         document.getElementById('header-freeze-badge').textContent = `(Freeze: ${state.currentUser.streak_freezes || 0})`;
       }
       if (xpPill) {
@@ -756,7 +795,8 @@ const App = (() => {
     const weekDays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
     const wibNow = getWibDateObj();
     const todayDowMon0 = (wibNow.getDay() + 6) % 7; // Senin = 0 .. Minggu = 6
-    const activeStreakDays = Math.max(0, Number(user.current_streak || 0));
+    const activeStreakDays = getEffectiveActiveStreak(user);
+    const streakEarnedToday = Boolean(user.last_quiz_date && String(user.last_quiz_date).slice(0, 10) === getWibDateIso());
 
     return `
       <!-- Welcome Strip -->
@@ -798,7 +838,7 @@ const App = (() => {
 
             <h2 style="font-size: 1.32rem; margin-bottom: 8px;">${escapeHtml(quizPkg.title)}</h2>
             <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 16px;">
-              1 paket seragam untuk seluruh siswa AKL SMK PL Tarcisius hari ini. Selesaikan sebelum pukul <strong>23:59 WIB</strong> untuk menjaga <em>Daily Streak</em> dan meraih hingga <strong>+325 XP</strong>!
+              1 paket seragam untuk seluruh siswa AKL SMK PL Tarcisius hari ini. Jawab <strong>semua soal</strong> sebelum pukul <strong>23:59 WIB</strong> untuk meraih <strong>+1 Streak</strong> (wajib lengkap) dan hingga <strong>+325 XP</strong> (XP mulai dihitung dari minimal 1 jawaban valid A–E)!
             </p>
 
             <!-- Aturan Reward XP (PRD BAB 3.4) -->
@@ -855,7 +895,7 @@ const App = (() => {
               <div>
                 <div style="font-size: 0.76rem; font-weight: 700; text-transform: uppercase; color: var(--text-secondary);">Retensi Belajar Harian</div>
                 <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.9rem; font-weight: 800; color: var(--accent-emerald); display: flex; align-items: center; gap: 8px;">
-                  <span>${user.current_streak} Hari Beruntun</span>
+                  <span>${activeStreakDays} Hari Beruntun</span>
                 </div>
               </div>
               <span class="badge badge-monochrome tabular-nums" title="Didapat otomatis setiap kelipatan 7 hari streak beruntun (PRD BAB 3.4)">
@@ -863,15 +903,15 @@ const App = (() => {
               </span>
             </div>
 
-            <!-- 7-Day Calendar Strip (Berdasarkan Hari WIB & Streak Asli Database) -->
+            <!-- 7-Day Calendar Strip (Berdasarkan Hari WIB & Streak Efektif Database) -->
             <div class="streak-week-grid" style="margin-bottom: 16px;">
               ${weekDays
                 .map((day, idx) => {
                   const isToday = idx === todayDowMon0;
                   const daysAgo = todayDowMon0 - idx;
                   const isDone = isToday
-                    ? quizDoneToday
-                    : daysAgo > 0 && activeStreakDays >= (quizDoneToday ? daysAgo + 1 : daysAgo);
+                    ? streakEarnedToday
+                    : activeStreakDays > 0 && daysAgo > 0 && activeStreakDays >= (streakEarnedToday ? daysAgo + 1 : daysAgo);
                   return `
                     <div class="streak-day-cell ${isDone ? 'done' : ''} ${isToday ? 'today' : ''}">
                       <div>${day}</div>
@@ -1550,7 +1590,7 @@ const App = (() => {
         p_module_slug: modId
       });
       if (error || !data) {
-        showToast('Gagal menyimpan klaim selesai modul ke server.');
+        showToast(error?.message ? `Klaim XP modul ditolak server: ${error.message}` : 'Gagal menyimpan klaim selesai modul ke server.');
         return;
       }
       if (!state.completedModuleIds.includes(modId)) {
@@ -1608,6 +1648,7 @@ const App = (() => {
         ? [relativeUrl, directEdgeUrl]
         : [directEdgeUrl];
 
+    let lastErrorPayload = null;
     for (const url of urls) {
       try {
         const res = await fetch(url, {
@@ -1616,12 +1657,18 @@ const App = (() => {
           body: body ? JSON.stringify(body) : undefined
         });
         const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          return await res.json();
+        if (contentType.includes('application/json')) {
+          const parsed = await res.json();
+          if (res.ok) return parsed;
+          lastErrorPayload = { __error: true, status: res.status, ...parsed };
+          // Jangan fallback jika server sudah memberi penolakan bisnis eksplisit (400/401/403/409)
+          if (res.status >= 400 && res.status < 500 && res.status !== 404) {
+            return lastErrorPayload;
+          }
         }
       } catch (e) {}
     }
-    return null;
+    return lastErrorPayload;
   }
 
   async function fetchDailyQuizStateFromServer(autostart = false) {
@@ -1632,9 +1679,9 @@ const App = (() => {
     const payload = await callQuizServerEndpoint('GET', { autostart });
     state.quizSession.isLoading = false;
 
-    if (!payload) {
+    if (!payload || payload.__error) {
       renderAll();
-      return null;
+      return payload;
     }
 
     if (payload.serverEpochMs) {
@@ -1649,20 +1696,23 @@ const App = (() => {
       };
     }
 
-    const sameDay = state.quizSession.wibDate === payload.wibDate;
+    const sameAttempt = Boolean(payload.attemptId && state.quizSession.attemptId === payload.attemptId);
     const mergedAnswers =
-      payload.status === 'in_progress' && sameDay
+      payload.status === 'in_progress' && sameAttempt
         ? { ...(payload.savedAnswers || {}), ...(state.quizSession.answers || {}) }
         : payload.savedAnswers || {};
 
     state.quizSession = {
       ...state.quizSession,
       isLoading: false,
+      attemptId: payload.attemptId || null,
       wibDate: payload.wibDate,
       status: payload.status || 'idle',
       startedAt: payload.startedAtMs || null,
       expiresAt: payload.expiresAtMs || null,
-      currentQuestionIdx: sameDay ? Math.min(state.quizSession.currentQuestionIdx || 0, Math.max(0, (payload.questions?.length || 1) - 1)) : 0,
+      currentQuestionIdx: sameAttempt
+        ? Math.min(state.quizSession.currentQuestionIdx || 0, Math.max(0, (payload.questions?.length || 1) - 1))
+        : 0,
       answers: mergedAnswers,
       serverQuestions: Array.isArray(payload.questions) ? payload.questions : [],
       reviewQuestions: Array.isArray(payload.reviewQuestions) ? payload.reviewQuestions : null,
@@ -1682,8 +1732,8 @@ const App = (() => {
     }
     state.quizSession.isPreviewMode = Boolean(isPreview);
     const payload = await fetchDailyQuizStateFromServer(true);
-    if (!payload || !payload.questions || !payload.questions.length) {
-      showToast('Gagal memuat soal kuis harian dari server.');
+    if (!payload || payload.__error || !payload.questions || !payload.questions.length) {
+      showToast(payload?.message || 'Gagal memuat soal kuis harian dari server.');
       return;
     }
     showToast(
@@ -1726,16 +1776,37 @@ const App = (() => {
 
   function selectQuizOption(questionId, optionKey) {
     if (state.quizSession.status !== 'in_progress') return;
+    if (state.quizSession.expiresAt && getSyncedNowMs() > state.quizSession.expiresAt) {
+      showToast('Waktu pengerjaan telah berakhir. Jawaban tidak lagi disimpan ke draf; mengirim hasil tersimpan...');
+      submitDailyQuiz(true);
+      return;
+    }
     state.quizSession.answers[questionId] = optionKey;
     const wib = getWibDateObj();
     state.quizSession.lastSavedAt = `${String(wib.getHours()).padStart(2, '0')}:${String(wib.getMinutes()).padStart(2, '0')}:${String(wib.getSeconds()).padStart(2, '0')} WIB`;
     saveState();
     renderAll();
 
-    if (supabaseClient && !state.quizSession.offlineSimulated && navigator.onLine !== false) {
+    if (
+      supabaseClient &&
+      state.quizSession.attemptId &&
+      !state.quizSession.offlineSimulated &&
+      navigator.onLine !== false
+    ) {
       callQuizServerEndpoint('POST', {
-        body: { action: 'draft', answers: state.quizSession.answers }
-      }).catch(() => {});
+        body: {
+          action: 'draft',
+          attemptId: state.quizSession.attemptId,
+          answers: state.quizSession.answers
+        }
+      })
+        .then((res) => {
+          if (res && res.__error && (res.error === 'QUIZ_EXPIRED' || res.status === 409)) {
+            showToast('Batas waktu penyimpanan draf berakhir di server. Mengumpulkan jawaban tersimpan...');
+            submitDailyQuiz(true);
+          }
+        })
+        .catch(() => {});
     }
   }
 
@@ -1765,9 +1836,18 @@ const App = (() => {
     state.quizSession.offlineSimulated = !state.quizSession.offlineSimulated;
     saveState();
     renderAll();
-    if (!state.quizSession.offlineSimulated && state.quizSession.status === 'in_progress') {
+    if (
+      !state.quizSession.offlineSimulated &&
+      state.quizSession.status === 'in_progress' &&
+      state.quizSession.attemptId &&
+      (!state.quizSession.expiresAt || getSyncedNowMs() <= state.quizSession.expiresAt)
+    ) {
       callQuizServerEndpoint('POST', {
-        body: { action: 'draft', answers: state.quizSession.answers }
+        body: {
+          action: 'draft',
+          attemptId: state.quizSession.attemptId,
+          answers: state.quizSession.answers
+        }
       }).catch(() => {});
     }
     showToast(
@@ -1779,20 +1859,28 @@ const App = (() => {
 
   async function submitDailyQuiz(isAutoSubmit = false) {
     if (state.quizSession.status !== 'in_progress' || state.quizSession.isSubmitting) return;
+    if (!state.quizSession.attemptId) {
+      showToast('Sesi kuis belum memiliki ID percobaan server. Muat ulang status kuis terlebih dahulu.');
+      return;
+    }
     if (quizTimerInterval) clearInterval(quizTimerInterval);
 
     state.quizSession.isSubmitting = true;
     renderAll();
 
     const payload = await callQuizServerEndpoint('POST', {
-      body: { action: 'submit', answers: state.quizSession.answers }
+      body: {
+        action: 'submit',
+        attemptId: state.quizSession.attemptId,
+        answers: state.quizSession.answers
+      }
     });
     state.quizSession.isSubmitting = false;
 
-    if (!payload || !payload.result) {
+    if (!payload || payload.__error || !payload.result) {
       resumeQuizTimerIfActive();
       renderAll();
-      showToast('Gagal mengirim jawaban ke server. Periksa koneksi internet Anda lalu coba lagi.');
+      showToast(payload?.message || 'Gagal mengirim jawaban ke server. Periksa koneksi internet Anda lalu coba lagi.');
       return;
     }
 
@@ -1801,12 +1889,15 @@ const App = (() => {
     }
 
     state.quizSession.status = 'submitted';
+    state.quizSession.attemptId = payload.attemptId || state.quizSession.attemptId;
     state.quizSession.wibDate = payload.wibDate || state.quizSession.wibDate;
     state.quizSession.currentQuestionIdx = 0;
     state.quizSession.answers = payload.savedAnswers || state.quizSession.answers;
     state.quizSession.result = {
       score: Number(payload.result.score || 0),
       correctCount: Number(payload.result.correctCount ?? payload.result.xpBreakdown?.correctCount ?? 0),
+      answeredCount: Number(payload.answeredCount ?? payload.result.answeredCount ?? payload.result.xpBreakdown?.answeredCount ?? 0),
+      streakEligible: Boolean(payload.streakEligible ?? payload.result.streakEligible ?? payload.result.xpBreakdown?.streakEligible ?? false),
       totalQuestions: Number(payload.result.totalQuestions ?? payload.result.xpBreakdown?.totalQuestions ?? 10),
       durationUsedSec: Number(payload.result.durationUsedSec || 0),
       xpBreakdown: {
@@ -1825,21 +1916,32 @@ const App = (() => {
       state.currentUser.current_streak = Number(payload.userStats.current_streak ?? state.currentUser.current_streak);
       state.currentUser.longest_streak = Number(payload.userStats.longest_streak ?? state.currentUser.longest_streak);
       state.currentUser.streak_freezes = Number(payload.userStats.streak_freezes ?? state.currentUser.streak_freezes);
-      state.currentUser.last_quiz_date = payload.userStats.last_quiz_date || state.currentUser.last_quiz_date;
+      state.currentUser.last_quiz_date = payload.userStats.last_quiz_date ?? state.currentUser.last_quiz_date;
+      if (payload.userStats.avg_duration_sec !== undefined) {
+        state.currentUser.avg_duration_sec = Number(payload.userStats.avg_duration_sec || 0);
+      }
     }
 
     saveState();
-    fetchLeaderboardFromSupabase();
+    fetchLeaderboardFromSupabase(true);
     renderAll();
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
+    const streakNote = state.quizSession.result.streakEligible
+      ? 'Streak +1 dihitung!'
+      : 'Streak tidak dihitung karena jawaban belum lengkap.';
+
     if (payload.alreadySubmitted) {
       showToast('Kuis Harian hari ini sudah tercatat di server (idempoten 1x klaim XP per hari WIB).');
+    } else if (payload.usedSavedDraft) {
+      showToast(
+        `Masa tenggang 15 detik terlewati: server menilai draf tersimpan (${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions} terjawab). Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
+      );
     } else {
       showToast(
         isAutoSubmit
-          ? `Waktu habis (Auto-Submit Server)! Skor Anda: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP).`
-          : `Jawaban dinilai di server! Skor Akhir: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP).`
+          ? `Waktu habis (Auto-Submit Server)! Terjawab ${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions}, Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
+          : `Jawaban dinilai di server! Terjawab ${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions}, Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
       );
     }
   }
@@ -1980,6 +2082,21 @@ const App = (() => {
         }
       </div>
 
+      ${
+        tp.questions.length === 0
+          ? `
+        <div class="card" style="padding: 28px; text-align: center;">
+          <span class="badge badge-monochrome" style="margin-bottom: 8px;">BANK SOAL LATIHAN BAB TERPISAH</span>
+          <h2 style="font-size: 1.12rem; margin-bottom: 6px;">Belum Ada Soal Latihan untuk Topik Ini</h2>
+          <p style="font-size: 0.86rem; color: var(--text-secondary); max-width: 540px; margin: 0 auto 16px;">
+            Soal latihan bab diambil dari bank soal khusus latihan (<code>practice_questions</code>) yang terpisah dari soal Kuis Harian agar integritas kompetisi tetap terjaga.
+          </p>
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">← Kembali ke Materi Bab</button>
+        </div>
+      `
+          : ''
+      }
+
       ${tp.questions
         .map((q, idx) => {
           const sel = tp.answers[q.id];
@@ -2092,7 +2209,9 @@ const App = (() => {
     // 1. Layar Pre-Start Kuis Harian
     if (state.quizSession.status === 'idle') {
       const isMentor = state.currentUser && state.currentUser.role === 'admin';
-      const qCountLabel = questions.length > 0 ? questions.length : 10;
+      const qCountLabel = Number(pkg.question_count ?? (questions.length > 0 ? questions.length : 0));
+      const durSec = Number(pkg.duration_seconds || 900);
+      const durMin = Math.max(1, Math.round(durSec / 60));
       return `
         <div class="card" style="max-width: 840px; margin: 0 auto; border: 2px solid var(--text-primary); padding: 30px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;">
@@ -2102,7 +2221,7 @@ const App = (() => {
 
           <h1 style="font-size: 1.6rem; margin-bottom: 10px;">${escapeHtml(pkg.title)}</h1>
           <p style="font-size: 0.94rem; color: var(--text-secondary); margin-bottom: 22px;">
-            Seluruh siswa Akuntansi SMK PL Tarcisius mengerjakan paket soal yang sama hari ini untuk menjamin keadilan kompetisi <strong>Leaderboard</strong>. Kunci jawaban dan pembahasan Jurnal Debit/Kredit diproteksi di server dan hanya dikembalikan oleh endpoint <code>POST /api/quiz/submit</code> setelah pengumpulan resmi.
+            Seluruh siswa Akuntansi SMK PL Tarcisius mengerjakan paket soal yang sama hari ini untuk menjamin keadilan kompetisi <strong>Leaderboard</strong>. Daftar soal baru dikirim server setelah sesi dimulai, sedangkan kunci jawaban &amp; pembahasan jurnal hanya dibuka setelah pengumpulan resmi.
           </p>
 
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 22px;">
@@ -2112,7 +2231,7 @@ const App = (() => {
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.75rem; color: var(--text-secondary);">Strict Server Timer</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">15 Menit (900 Detik)</div>
+              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">${durMin} Menit (${durSec} Detik)</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.75rem; color: var(--text-secondary);">Batas Percobaan</div>
@@ -2120,15 +2239,16 @@ const App = (() => {
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.75rem; color: var(--text-secondary);">Potensi Reward Maksimal</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; color: var(--accent-amber); margin-top: 2px;">+325 XP &amp; +1 Streak</div>
+              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; color: var(--accent-amber); margin-top: 2px;">+325 XP &amp; +1 Streak (Jika Lengkap)</div>
             </div>
           </div>
 
           <div style="background: var(--bg-subtle); border-left: 4px solid var(--accent-emerald); padding: 14px 16px; border-radius: 8px; font-size: 0.84rem; margin-bottom: 24px;">
-            <strong>Mitigasi Keamanan &amp; Resiliensi Koneksi:</strong>
+            <strong>Aturan XP, Streak &amp; Mitigasi Keamanan:</strong>
             <ul style="margin-top: 6px; padding-left: 18px; color: var(--text-secondary);">
               <li>Timer dihitung dari timestamp server <code>expires_at</code> — me-refresh browser tidak akan me-reset waktu.</li>
-              <li>Setiap klik opsi jawaban (A–E) langsung disimpan otomatis ke <code>localStorage</code> &amp; disinkronkan ke server.</li>
+              <li><strong>XP</strong> diberikan bila minimal 1 soal paket memiliki jawaban valid (A–E); tanpa jawaban valid XP = 0.</li>
+              <li><strong>Daily Streak (+1)</strong> hanya dihitung bila <strong>SEMUA soal paket</strong> terjawab valid (A–E), tidak harus benar semua.</li>
               <li>Kunci jawaban (<code>correct_option</code>) &amp; pembahasan jurnal dilindungi di server hingga sesi berstatus <code>submitted</code>.</li>
             </ul>
           </div>
@@ -2158,7 +2278,7 @@ const App = (() => {
       const qIdx = Math.min(state.quizSession.currentQuestionIdx || 0, questions.length - 1);
       const q = questions[qIdx];
       const selectedOpt = state.quizSession.answers[q.id];
-      const answeredCount = Object.keys(state.quizSession.answers).length;
+      const answeredCount = countValidPackageAnswers(questions, state.quizSession.answers);
       const remSec = Math.max(0, Math.floor(((state.quizSession.expiresAt || getSyncedNowMs()) - getSyncedNowMs()) / 1000));
       const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
       const ss = String(remSec % 60).padStart(2, '0');
@@ -2315,6 +2435,8 @@ const App = (() => {
       return `<div class="card" style="padding: 28px;"><div class="skeleton-line" style="width: 60%; height: 24px;"></div></div>`;
     }
     const res = state.quizSession.result;
+    const answeredTotal = Number(res.answeredCount ?? countValidPackageAnswers(questions, state.quizSession.answers));
+    const isStreakEligible = Boolean(res.streakEligible ?? (answeredTotal >= res.totalQuestions && res.totalQuestions > 0));
     const qIdx = Math.min(state.quizSession.currentQuestionIdx || 0, questions.length - 1);
     const q = questions[qIdx];
     const userChoice = state.quizSession.answers[q.id] || null;
@@ -2327,8 +2449,12 @@ const App = (() => {
       <div class="card" style="margin-bottom: 22px; border: 2px solid var(--accent-emerald);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color);">
           <div>
-            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
               <span class="badge badge-emerald">✓ ATTEMPT RESMI HARI INI TERKUNCI (1x / HARI)</span>
+              <span class="badge badge-monochrome tabular-nums">Terjawab: ${answeredTotal}/${res.totalQuestions} Soal</span>
+              <span class="badge ${isStreakEligible ? 'badge-emerald' : 'badge-amber'}">
+                ${isStreakEligible ? '✓ Streak Dihitung (+1)' : '⚠ Streak Tidak Dihitung (Belum Lengkap)'}
+              </span>
               <span class="badge badge-monochrome tabular-nums">Waktu Selesai: ${minsUsed}m ${secsUsed}d</span>
             </div>
             <h1 style="font-size: 1.55rem;">Hasil &amp; Pembahasan Kuis Harian Club AKL</h1>
@@ -2548,11 +2674,11 @@ const App = (() => {
         full_name: state.currentUser.full_name,
         grade: state.currentUser.grade || 'XI',
         is_competition_team: Boolean(state.currentUser.is_competition_team),
-        weekly_xp: state.currentUser.weekly_xp || state.currentUser.total_xp,
-        total_xp: state.currentUser.total_xp || 0,
-        current_streak: state.currentUser.current_streak || 0,
+        weekly_xp: Number(state.currentUser.weekly_xp || 0),
+        total_xp: Number(state.currentUser.total_xp || 0),
+        current_streak: getEffectiveActiveStreak(state.currentUser),
         streak_freezes: state.currentUser.streak_freezes || 0,
-        avg_duration_sec: state.currentUser.avg_duration_sec || 420
+        avg_duration_sec: Number(state.currentUser.avg_duration_sec || 0)
       };
       if (idx >= 0) {
         baseList[idx] = entry;
@@ -2569,12 +2695,14 @@ const App = (() => {
     });
 
     // Urutkan berdasarkan XP (Mingguan vs All-Time).
-    // Aturan Tie-Breaker PRD BAB 3.4: Jika XP sama, peringkat lebih tinggi diberikan kepada rata-rata waktu kuis lebih cepat (avg_duration_sec lebih kecil).
+    // Aturan Tie-Breaker PRD BAB 3.4: Jika XP sama, peringkat lebih tinggi diberikan kepada rata-rata waktu kuis lebih cepat (avg_duration_sec lebih kecil > 0).
     filtered.sort((a, b) => {
       const xpA = period === 'weekly' ? a.weekly_xp : a.total_xp;
       const xpB = period === 'weekly' ? b.weekly_xp : b.total_xp;
       if (xpB !== xpA) return xpB - xpA;
-      return (a.avg_duration_sec || 999) - (b.avg_duration_sec || 999);
+      const durA = Number(a.avg_duration_sec) > 0 ? Number(a.avg_duration_sec) : 999999;
+      const durB = Number(b.avg_duration_sec) > 0 ? Number(b.avg_duration_sec) : 999999;
+      return durA - durB;
     });
 
     return filtered;
@@ -2656,7 +2784,7 @@ const App = (() => {
                   ${formatNum(xpVal)} XP
                 </div>
                 <div class="tabular-nums" style="font-size: 0.76rem; color: var(--accent-emerald); font-weight: 700; margin-top: 4px;">
-                  Streak ${u.current_streak} Hari • Rata-rata ${Math.floor(u.avg_duration_sec / 60)}m ${u.avg_duration_sec % 60}d
+                  Streak ${u.current_streak} Hari • ${Number(u.avg_duration_sec) > 0 ? `Rata-rata ${Math.floor(u.avg_duration_sec / 60)}m ${u.avg_duration_sec % 60}d` : 'Belum ada kuis'}
                 </div>
               </div>
             `;
@@ -2700,7 +2828,7 @@ const App = (() => {
                         ${u.streak_freezes ? `<span style="font-size: 0.75rem; color: var(--text-secondary); margin-left: 4px;">(Freeze: ${u.streak_freezes})</span>` : ''}
                       </td>
                       <td style="font-family: var(--font-mono); font-size: 0.82rem; color: var(--text-secondary);">
-                        ${Math.floor(u.avg_duration_sec / 60)}m ${String(u.avg_duration_sec % 60).padStart(2, '0')}d
+                        ${Number(u.avg_duration_sec) > 0 ? `${Math.floor(u.avg_duration_sec / 60)}m ${String(u.avg_duration_sec % 60).padStart(2, '0')}d` : '–'}
                       </td>
                       <td style="text-align: right; font-weight: 800; color: var(--accent-amber);">
                         ${formatNum(xpVal)} XP
@@ -2871,7 +2999,7 @@ const App = (() => {
             </div>
             <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.74rem; color: var(--text-secondary);">Daily Streak Aktif</div>
-              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800; color: var(--accent-emerald);">${u.current_streak || 0} Hari</div>
+              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800; color: var(--accent-emerald);">${getEffectiveActiveStreak(u)} Hari</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.74rem; color: var(--text-secondary);">Cadangan Streak Freeze</div>
@@ -2991,6 +3119,9 @@ const App = (() => {
   function setAdminTab(tab) {
     state.adminTab = tab;
     saveState();
+    if (tab === 'rbac') {
+      fetchAdminStudentsFromSupabase();
+    }
     renderAll();
   }
 
@@ -3046,21 +3177,32 @@ const App = (() => {
       <!-- Interactive Staging & Review Table (FR-CMS-03) -->
       ${
         state.stagingQuestions.length > 0
-          ? `
+          ? (() => {
+              const targetBank = state.stagingTargetBank === 'practice_questions' ? 'practice_questions' : 'question_bank';
+              const missingKeyCount = state.stagingQuestions.filter(
+                (q) => !['A', 'B', 'C', 'D', 'E'].includes(String(q.correct_option || '').trim().toUpperCase())
+              ).length;
+              const chapters = getOrderedChapters();
+              return `
             <div class="card">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--border-color);">
                 <div>
-                  <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
                     <span class="badge badge-emerald">STAGING &amp; REVIEW TABLE</span>
                     <span class="badge badge-monochrome">${escapeHtml(state.activeBatchMeta?.file_name || 'Input Soal')}</span>
+                    ${missingKeyCount > 0 ? `<span class="badge badge-danger">${missingKeyCount} Soal Belum Ada Kunci (Wajib Diisi)</span>` : ''}
                   </div>
                   <h2 style="font-size: 1.22rem;">${state.stagingQuestions.length} Soal Siap Direview Sebelum Publikasi</h2>
                   <p style="font-size: 0.8rem; color: var(--text-secondary);">
-                    Engine: <code>${escapeHtml(state.activeBatchMeta?.parser_engine || 'PDF.js Client Extractor')}</code> • Periksa teks pertanyaan, opsi A–E, dan kunci jawaban di bawah ini.
+                    Engine: <code>${escapeHtml(state.activeBatchMeta?.parser_engine || 'PDF.js Client Extractor')}</code> • Pilih tujuan bank soal dan pastikan seluruh soal memiliki kunci jawaban valid (A–E).
                   </p>
                 </div>
 
-                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                  <select class="form-select" style="width: auto; padding: 7px 12px; font-size: 0.82rem; font-weight: 700;" aria-label="Tujuan Bank Soal" onchange="App.setStagingTargetBank(this.value)">
+                    <option value="question_bank" ${targetBank === 'question_bank' ? 'selected' : ''}>Tujuan: Bank Soal Kuis Harian (question_bank)</option>
+                    <option value="practice_questions" ${targetBank === 'practice_questions' ? 'selected' : ''}>Tujuan: Latihan Bab Terpisah (practice_questions)</option>
+                  </select>
                   <button type="button" class="btn btn-subtle btn-sm" onclick="App.addManualStagingQuestion()">
                     + Tambah Soal
                   </button>
@@ -3071,25 +3213,34 @@ const App = (() => {
                     Bersihkan Daftar
                   </button>
                   <button type="button" class="btn btn-emerald" onclick="App.publishStagingToQuestionBank()">
-                    Simpan &amp; Publikasikan ke Bank Soal (${state.stagingQuestions.length} Soal)
+                    ${targetBank === 'practice_questions' ? `Publikasikan ke Latihan Bab (${state.stagingQuestions.length} Soal)` : `Publikasikan ke Kuis Harian (${state.stagingQuestions.length} Soal)`}
                   </button>
                 </div>
               </div>
 
+              ${
+                chapters.length > 0
+                  ? `<datalist id="staging-topic-id-list">${chapters.map((m) => `<option value="${escapeHtml(m.topic_id || m.id)}">${escapeHtml(formatChapterTitle(m))}</option>`).join('')}</datalist>`
+                  : ''
+              }
+
               ${state.stagingQuestions
-                .map(
-                  (sq, idx) => `
-                <div class="staging-item-card">
+                .map((sq, idx) => {
+                  const hasValidKey = ['A', 'B', 'C', 'D', 'E'].includes(String(sq.correct_option || '').trim().toUpperCase());
+                  return `
+                <div class="staging-item-card" style="${!hasValidKey ? 'border-color: var(--accent-danger);' : ''}">
                   <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                       <span class="badge badge-monochrome tabular-nums">SOAL #${idx + 1}</span>
+                      ${!hasValidKey ? '<span class="badge badge-danger">Kunci Wajib Dipilih</span>' : ''}
                       <select class="form-select" style="width: auto; padding: 5px 10px; font-size: 0.8rem; font-weight: 700;" onchange="App.updateStagingField(${idx}, 'track', this.value)">
                         <option value="kelas_x" ${sq.track === 'kelas_x' ? 'selected' : ''}>Kelas X</option>
                         <option value="kelas_xi" ${sq.track === 'kelas_xi' ? 'selected' : ''}>Kelas XI</option>
                         <option value="kelas_xii" ${sq.track === 'kelas_xii' ? 'selected' : ''}>Kelas XII</option>
                         <option value="lomba" ${sq.track === 'lomba' ? 'selected' : ''}>Tim Lomba LKS</option>
                       </select>
-                      <input type="text" class="form-input" style="width: 240px; padding: 5px 10px; font-size: 0.8rem;" value="${escapeHtml(sq.topic_tag)}" onchange="App.updateStagingField(${idx}, 'topic_tag', this.value)" placeholder="Topik Akuntansi" />
+                      <input type="text" list="staging-topic-id-list" class="form-input" style="width: 150px; padding: 5px 10px; font-size: 0.8rem; font-family: var(--font-mono);" value="${escapeHtml(sq.topic_id || '')}" onchange="App.updateStagingField(${idx}, 'topic_id', this.value)" placeholder="${targetBank === 'practice_questions' ? 'topic_id wajib (bab-1)' : 'topic_id (opsional)'}" />
+                      <input type="text" class="form-input" style="width: 220px; padding: 5px 10px; font-size: 0.8rem;" value="${escapeHtml(sq.topic_tag)}" onchange="App.updateStagingField(${idx}, 'topic_tag', this.value)" placeholder="Label Topik Akuntansi" />
                     </div>
 
                     <div style="display: flex; gap: 8px;">
@@ -3140,10 +3291,11 @@ const App = (() => {
                       .join('')}
                   </div>
 
-                  <div class="staging-key-grid" style="display: grid; grid-template-columns: 160px 1fr; gap: 12px;">
+                  <div class="staging-key-grid" style="display: grid; grid-template-columns: 200px 1fr; gap: 12px;">
                     <div>
-                      <label class="form-label">Kunci Jawaban Benar:</label>
+                      <label class="form-label">Kunci Jawaban Benar (Wajib):</label>
                       <select class="form-select" onchange="App.updateStagingField(${idx}, 'correct_option', this.value)">
+                        <option value="" ${!hasValidKey ? 'selected' : ''}>-- Wajib Pilih Kunci (A–E) --</option>
                         ${['A', 'B', 'C', 'D', 'E']
                           .map((k) => `<option value="${k}" ${sq.correct_option === k ? 'selected' : ''}>Kunci: Opsi ${k}</option>`)
                           .join('')}
@@ -3155,11 +3307,12 @@ const App = (() => {
                     </div>
                   </div>
                 </div>
-              `
-                )
+              `;
+                })
                 .join('')}
             </div>
-          `
+          `;
+            })()
           : `
             <div class="card" style="text-align: center; padding: 28px;">
               <p style="color: var(--text-secondary); font-size: 0.9rem;">
@@ -3292,7 +3445,7 @@ const App = (() => {
     questionBlocks.forEach((blk, idx) => {
       const qTextParts = [];
       const options = { A: '', B: '', C: '', D: '', E: '' };
-      let correctOpt = trailingAnswerMap[blk.number] || 'A';
+      let correctOpt = trailingAnswerMap[blk.number] || '';
       const expParts = [];
       let mode = 'question'; // 'question' | 'option' | 'explanation'
       let activeOptKey = null;
@@ -3344,6 +3497,7 @@ const App = (() => {
       parsedQuestions.push({
         id: `pdf-q-${Date.now()}-${idx + 1}`,
         track: 'kelas_xi',
+        topic_id: '',
         topic_tag: cleanFileName,
         question_text: questionText,
         options: {
@@ -3353,7 +3507,7 @@ const App = (() => {
           D: options.D || 'Opsi D (Silakan lengkapi/periksa)',
           E: options.E || 'Opsi E (Silakan lengkapi/periksa)'
         },
-        correct_option: ['A', 'B', 'C', 'D', 'E'].includes(correctOpt) ? correctOpt : 'A',
+        correct_option: ['A', 'B', 'C', 'D', 'E'].includes(correctOpt) ? correctOpt : '',
         explanation_text:
           expParts.join('\n').trim() ||
           'Pembahasan diekstrak dari dokumen. Anda dapat menyempurnakan rincian langkah perhitungan di kolom ini.',
@@ -3373,6 +3527,7 @@ const App = (() => {
         parsedQuestions.push({
           id: `pdf-raw-${Date.now()}-${i + 1}`,
           track: 'kelas_xi',
+          topic_id: '',
           topic_tag: cleanFileName,
           question_text: para,
           options: {
@@ -3382,7 +3537,7 @@ const App = (() => {
             D: 'Pilihan D',
             E: 'Pilihan E'
           },
-          correct_option: 'A',
+          correct_option: '',
           explanation_text: 'Silakan sesuaikan kunci jawaban dan pembahasan untuk soal yang diekstrak dari PDF ini.',
           has_table_attachment: false,
           table_data: null
@@ -3434,17 +3589,21 @@ const App = (() => {
         const text = await file.text();
         const parsed = JSON.parse(text);
         const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed.questions) ? parsed.questions : [];
-        extractedQuestions = arr.map((item, i) => ({
-          id: item.id || `json-q-${Date.now()}-${i + 1}`,
-          track: item.track || 'kelas_xi',
-          topic_tag: item.topic_tag || file.name,
-          question_text: item.question_text || item.question || '',
-          options: item.options || { A: '', B: '', C: '', D: '', E: '' },
-          correct_option: item.correct_option || 'A',
-          explanation_text: item.explanation_text || item.explanation || '',
-          has_table_attachment: Boolean(item.table_data),
-          table_data: item.table_data || null
-        }));
+        extractedQuestions = arr.map((item, i) => {
+          const rawKey = String(item.correct_option || '').trim().toUpperCase();
+          return {
+            id: item.id || `json-q-${Date.now()}-${i + 1}`,
+            track: item.track || 'kelas_xi',
+            topic_id: item.topic_id || '',
+            topic_tag: item.topic_tag || file.name,
+            question_text: item.question_text || item.question || '',
+            options: item.options || { A: '', B: '', C: '', D: '', E: '' },
+            correct_option: ['A', 'B', 'C', 'D', 'E'].includes(rawKey) ? rawKey : '',
+            explanation_text: item.explanation_text || item.explanation || '',
+            has_table_attachment: Boolean(item.table_data),
+            table_data: item.table_data || null
+          };
+        });
       } else {
         engineLabel = 'Plain Text / CSV Question Parser';
         const text = await file.text();
@@ -3493,6 +3652,7 @@ const App = (() => {
     state.stagingQuestions.push({
       id: `manual-q-${Date.now()}-${state.stagingQuestions.length + 1}`,
       track: 'kelas_xi',
+      topic_id: '',
       topic_tag: 'Akuntansi Umum',
       question_text: 'Tuliskan teks pertanyaan akuntansi di sini...',
       options: {
@@ -3502,7 +3662,7 @@ const App = (() => {
         D: 'Pilihan D',
         E: 'Pilihan E'
       },
-      correct_option: 'A',
+      correct_option: '',
       explanation_text: 'Tuliskan langkah pembahasan jurnal atau perhitungan di sini...',
       has_table_attachment: false,
       table_data: null
@@ -3530,16 +3690,48 @@ const App = (() => {
     showToast('Daftar Staging Review telah dibersihkan.');
   }
 
+  function setStagingTargetBank(target) {
+    state.stagingTargetBank = target === 'practice_questions' ? 'practice_questions' : 'question_bank';
+    saveState();
+    renderAll();
+  }
+
   function updateStagingField(idx, field, value) {
     if (!state.stagingQuestions[idx]) return;
     state.stagingQuestions[idx][field] = value;
     saveState();
+    if (field === 'correct_option') renderAll();
   }
 
   function updateStagingOption(idx, optKey, value) {
     if (!state.stagingQuestions[idx]) return;
     state.stagingQuestions[idx].options[optKey] = value;
     saveState();
+  }
+
+  function validateStagingQuestionsForPublish(questions, targetBank = 'question_bank') {
+    const errors = [];
+    if (!Array.isArray(questions) || questions.length === 0) {
+      errors.push('Daftar staging soal kosong.');
+      return { valid: false, errors };
+    }
+    const validKeys = new Set(['A', 'B', 'C', 'D', 'E']);
+    questions.forEach((sq, idx) => {
+      const num = idx + 1;
+      const key = String(sq?.correct_option || '').trim().toUpperCase();
+      if (!validKeys.has(key)) {
+        errors.push(`Soal #${num} belum memiliki kunci jawaban valid (A–E).`);
+      } else if (!String(sq?.options?.[key] || '').trim()) {
+        errors.push(`Soal #${num} memiliki kunci ${key}, tetapi teks Opsi ${key} masih kosong.`);
+      }
+      if (!String(sq?.question_text || '').trim()) {
+        errors.push(`Soal #${num} teks pertanyaannya masih kosong.`);
+      }
+      if (targetBank === 'practice_questions' && !String(sq?.topic_id || '').trim()) {
+        errors.push(`Soal #${num} wajib memiliki topic_id (mis. bab-1) untuk dipublikasikan ke practice_questions.`);
+      }
+    });
+    return { valid: errors.length === 0, errors };
   }
 
   async function publishStagingToQuestionBank() {
@@ -3549,7 +3741,46 @@ const App = (() => {
       return;
     }
 
+    const targetBank = state.stagingTargetBank === 'practice_questions' ? 'practice_questions' : 'question_bank';
+    const check = validateStagingQuestionsForPublish(state.stagingQuestions, targetBank);
+    if (!check.valid) {
+      showToast(`Publikasi ditolak: ${check.errors[0]}`);
+      renderAll();
+      return;
+    }
+
     try {
+      if (targetBank === 'practice_questions') {
+        const practiceRows = state.stagingQuestions.map((sq, idx) => ({
+          number: idx + 1,
+          track: ['kelas_x', 'kelas_xi', 'kelas_xii', 'lomba'].includes(sq.track) ? sq.track : 'kelas_xi',
+          topic_id: String(sq.topic_id || '').trim(),
+          topic_tag: String(sq.topic_tag || 'Latihan Bab').trim(),
+          question_text: String(sq.question_text || '').trim(),
+          table_data: sq.table_data || null,
+          options: sq.options,
+          correct_option: String(sq.correct_option).trim().toUpperCase(),
+          explanation_text: String(sq.explanation_text || '').trim() || 'Pembahasan telah diverifikasi pengajar.',
+          journal_illustration: sq.journal_illustration || null,
+          is_published: true,
+          created_by: state.currentUser.id
+        }));
+
+        const { error: pqErr } = await supabaseClient.from('practice_questions').insert(practiceRows);
+        if (pqErr) {
+          showToast(`Gagal menyimpan ke practice_questions (${pqErr.message}).`);
+          return;
+        }
+
+        const count = practiceRows.length;
+        state.parserPipelineStep = 5;
+        state.stagingQuestions = [];
+        saveState();
+        renderAll();
+        showToast(`${count} soal latihan baru berhasil dipublikasikan ke tabel server practice_questions.`);
+        return;
+      }
+
       const batchFileName = state.activeBatchMeta?.file_name || 'Manual_Staging_Admin.json';
       const ext = (batchFileName.split('.').pop() || 'pdf').toLowerCase();
       const allowedExt = ['docx', 'pdf', 'xlsx'].includes(ext) ? ext : 'pdf';
@@ -3571,14 +3802,16 @@ const App = (() => {
         return;
       }
 
-      const rowsToInsert = state.stagingQuestions.map((sq) => ({
+      const rowsToInsert = state.stagingQuestions.map((sq, idx) => ({
+        number: idx + 1,
         track: ['kelas_x', 'kelas_xi', 'kelas_xii', 'lomba'].includes(sq.track) ? sq.track : 'kelas_xi',
-        topic_tag: sq.topic_tag || 'Akuntansi Keuangan',
-        question_text: sq.question_text,
+        topic_id: String(sq.topic_id || '').trim() || null,
+        topic_tag: String(sq.topic_tag || 'Akuntansi Keuangan').trim(),
+        question_text: String(sq.question_text || '').trim(),
         table_data: sq.table_data || null,
         options: sq.options,
-        correct_option: ['A', 'B', 'C', 'D', 'E'].includes(sq.correct_option) ? sq.correct_option : 'A',
-        explanation_text: sq.explanation_text || 'Pembahasan telah diverifikasi pengajar.',
+        correct_option: String(sq.correct_option).trim().toUpperCase(),
+        explanation_text: String(sq.explanation_text || '').trim() || 'Pembahasan telah diverifikasi pengajar.',
         journal_illustration: sq.journal_illustration || null,
         source_batch_id: batchRow?.id || null
       }));
@@ -3795,9 +4028,80 @@ const App = (() => {
   }
 
   // TAB 4: PROTEKSI JALUR LOGIN ADMIN & DAFTAR SISWA TERAUTENTIKASI (PRD BAB 2.2)
+  async function fetchAdminStudentsFromSupabase() {
+    if (!supabaseClient || !state.currentUser || state.currentUser.role !== 'admin') return;
+    isAdminStudentsLoading = true;
+    renderAll();
+    try {
+      const { data, error } = await supabaseClient
+        .from('users')
+        .select('id, full_name, email, nis, grade, is_competition_team, is_onboarded, role')
+        .eq('role', 'student')
+        .order('full_name', { ascending: true });
+      isAdminStudentsLoading = false;
+      if (error) {
+        showToast(`Gagal memuat daftar siswa (RLS): ${error.message}`);
+        renderAll();
+        return;
+      }
+      adminStudents = Array.isArray(data) ? data : [];
+      renderAll();
+    } catch (e) {
+      isAdminStudentsLoading = false;
+      renderAll();
+    }
+  }
+
+  async function adminToggleCompetitionTeam(studentId, nextStatus) {
+    if (!supabaseClient || !state.currentUser || state.currentUser.role !== 'admin') {
+      showToast('HTTP 403 Forbidden: Hanya Admin yang dapat mengubah status Tim Lomba siswa.');
+      return;
+    }
+    if (!studentId) return;
+
+    try {
+      const { data, error } = await supabaseClient.rpc('admin_set_competition_team', {
+        p_user_id: studentId,
+        p_is_competition_team: Boolean(nextStatus)
+      });
+
+      if (error || !data) {
+        showToast(`Gagal memperbarui status Tim Lomba: ${error?.message || 'Ditolak server'}`);
+        return;
+      }
+
+      const target = adminStudents.find((s) => s.id === studentId);
+      if (target) {
+        target.is_competition_team = Boolean(data.is_competition_team);
+      }
+
+      // Bersihkan cache SWR leaderboard agar filter Tim Lomba segera konsisten
+      swrMemoryCache.forEach((_, k) => {
+        if (k.startsWith('leaderboard_')) swrMemoryCache.delete(k);
+      });
+      try {
+        const all = JSON.parse(localStorage.getItem(SWR_STORAGE_KEY) || '{}');
+        Object.keys(all).forEach((k) => {
+          if (k.startsWith('leaderboard_')) delete all[k];
+        });
+        localStorage.setItem(SWR_STORAGE_KEY, JSON.stringify(all));
+      } catch (e) {}
+
+      await fetchLeaderboardFromSupabase(true);
+      renderAll();
+      showToast(
+        data.is_competition_team
+          ? `${data.full_name} ditetapkan sebagai Anggota Tim Lomba (LKS/Olimpiade).`
+          : `Status Tim Lomba untuk ${data.full_name} dicabut (kembali ke Siswa Reguler).`
+      );
+    } catch (e) {
+      showToast('Gagal menghubungi server saat mengubah status Tim Lomba.');
+    }
+  }
+
   function renderAdminRbacTab() {
     const adminEmail = state.currentUser?.email || localStorage.getItem('club_akl_owner_admin_email') || 'Akun Google Admin Anda';
-    const realStudents = window.CLUB_AKL_DATA.leaderboardUsers || [];
+    const realStudents = adminStudents.length > 0 ? adminStudents : window.CLUB_AKL_DATA.leaderboardUsers || [];
 
     return `
       <div class="card">
@@ -3806,12 +4110,15 @@ const App = (() => {
             <span class="badge badge-emerald">
               PROTEKSI JALUR LOGIN ADMIN TUNGGAL AKTIF
             </span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Keamanan Akses Admin Tunggal &amp; Daftar Siswa Google OAuth</h2>
+            <h2 style="font-size: 1.25rem; margin-top: 4px;">Keamanan Akses Admin, Daftar Siswa &amp; Penetapan Tim Lomba</h2>
             <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
-              Jalur Login Admin dikunci eksklusif untuk akun Google <strong>${escapeHtml(adminEmail)}</strong>. Seluruh akun Google lain hanya diizinkan masuk melalui <strong>Jalur Login Siswa</strong>.
+              Jalur Login Admin dikunci eksklusif untuk akun Google <strong>${escapeHtml(adminEmail)}</strong>. Status <strong>Tim Lomba (LKS/Olimpiade)</strong> hanya dapat diubah oleh Admin melalui RPC server terproteksi.
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.fetchAdminStudentsFromSupabase()">
+              ${isAdminStudentsLoading ? 'Memuat Daftar Siswa...' : 'Muat Ulang Daftar Siswa'}
+            </button>
             <button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">
               Reset Papan Peringkat
             </button>
@@ -3821,7 +4128,7 @@ const App = (() => {
           </div>
         </div>
 
-        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
+        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Daftar Akun dan Status Tim Lomba">
           <table class="journal-table">
             <thead>
               <tr>
@@ -3829,7 +4136,7 @@ const App = (() => {
                 <th>Email Akun Google</th>
                 <th>Jalur / Kelas</th>
                 <th>Hak Akses (Role)</th>
-                <th>Status Keamanan</th>
+                <th>Status Tim Lomba (Khusus Admin)</th>
               </tr>
             </thead>
             <tbody>
@@ -3850,7 +4157,15 @@ const App = (() => {
                     <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(s.email || 'Terautentikasi via Google')}</td>
                     <td>Kelas ${escapeHtml(s.grade || 'X')} ${s.is_competition_team ? '• Tim Lomba' : '• Reguler'}</td>
                     <td><span class="badge badge-monochrome">SISWA</span></td>
-                    <td><span class="badge badge-monochrome">Diblokir dari Jalur Admin</span></td>
+                    <td>
+                      <button
+                        type="button"
+                        class="btn ${s.is_competition_team ? 'btn-amber' : 'btn-outline'} btn-sm"
+                        onclick="App.adminToggleCompetitionTeam('${escapeHtml(s.id)}', ${s.is_competition_team ? 'false' : 'true'})"
+                      >
+                        ${s.is_competition_team ? '✓ Tim Lomba (Cabut)' : '+ Tetapkan Tim Lomba'}
+                      </button>
+                    </td>
                   </tr>
                 `
                       )
@@ -3858,7 +4173,7 @@ const App = (() => {
                   : `
                   <tr>
                     <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 18px;">
-                      Belum ada siswa yang login menggunakan akun Google. Daftar siswa akan otomatis muncul di sini setelah siswa login melalui Jalur Siswa.
+                      Belum ada siswa yang terdaftar. Daftar siswa akan muncul di sini setelah siswa login melalui Jalur Siswa.
                     </td>
                   </tr>
                 `
@@ -4090,8 +4405,9 @@ const App = (() => {
   }
 
   async function syncCurrentUserToSupabase() {
-    // Hanya kolom profil onboarding yang diizinkan di-UPDATE oleh siswa (XP/Streak/Role dikunci di server!)
-    if (!supabaseClient || !state.currentUser || !state.currentUser.id) return;
+    // Hanya kolom profil onboarding non-privileged yang diizinkan di-UPDATE oleh siswa.
+    // Kolom XP/Streak/Role/is_competition_team dikunci di server!
+    if (!supabaseClient || !state.currentUser || !state.currentUser.id) return false;
     try {
       const u = state.currentUser;
       const { error } = await supabaseClient
@@ -4100,14 +4416,19 @@ const App = (() => {
           full_name: u.full_name,
           nis: u.nis || '',
           grade: ['X', 'XI', 'XII'].includes(u.grade) ? u.grade : 'X',
-          is_competition_team: Boolean(u.is_competition_team),
           is_onboarded: Boolean(u.is_onboarded)
         })
         .eq('id', u.id);
-      if (!error) {
-        await fetchLeaderboardFromSupabase();
+      if (error) {
+        showToast(`Gagal menyimpan profil ke server: ${error.message}`);
+        return false;
       }
-    } catch (e) {}
+      await fetchLeaderboardFromSupabase(true);
+      return true;
+    } catch (e) {
+      showToast('Koneksi gagal saat menyimpan profil ke server.');
+      return false;
+    }
   }
 
   async function loadAuthoritativeUserProfile(authUser, loginIntent = null) {
@@ -4438,11 +4759,15 @@ const App = (() => {
             </div>
 
             <div>
-              <label class="form-label" for="onb-team">(c) Status Keanggotaan Club AKL:</label>
-              <select id="onb-team" class="form-select">
-                <option value="regular" ${!u.is_competition_team ? 'selected' : ''}>Siswa Reguler (Persiapan Ujian Sekolah & Kompetensi AKL)</option>
-                <option value="competition" ${u.is_competition_team ? 'selected' : ''}>Anggota Tim Lomba (Delegasi LKS & Olimpiade Akuntansi)</option>
-              </select>
+              <label class="form-label">(c) Status Keanggotaan Club AKL:</label>
+              <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 12px; font-size: 0.84rem;">
+                <div style="font-weight: 700; margin-bottom: 2px;">
+                  ${u.is_competition_team ? 'Anggota Tim Lomba (Delegasi LKS & Olimpiade Akuntansi)' : 'Siswa Reguler (Persiapan Ujian Sekolah & Kompetensi AKL)'}
+                </div>
+                <div style="font-size: 0.76rem; color: var(--text-secondary);">
+                  Penetapan status <strong>Tim Lomba (LKS/Olimpiade)</strong> diverifikasi &amp; diatur langsung oleh Pengajar/Admin Club AKL.
+                </div>
+              </div>
             </div>
 
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
@@ -4463,16 +4788,27 @@ const App = (() => {
     const name = document.getElementById('onb-name').value.trim();
     const grade = document.getElementById('onb-grade').value;
     const nis = document.getElementById('onb-nis').value.trim();
-    const isComp = document.getElementById('onb-team').value === 'competition';
+
+    const prevSnapshot = {
+      full_name: state.currentUser.full_name,
+      grade: state.currentUser.grade,
+      nis: state.currentUser.nis,
+      is_onboarded: state.currentUser.is_onboarded
+    };
 
     state.currentUser.full_name = name || state.currentUser.full_name || 'Siswa Club AKL';
     state.currentUser.grade = grade;
     state.currentUser.nis = nis;
-    state.currentUser.is_competition_team = isComp;
     state.currentUser.is_onboarded = true;
 
-    state.selectedTrack = isComp ? 'lomba' : `kelas_${grade.toLowerCase()}`;
-    await syncCurrentUserToSupabase();
+    const synced = await syncCurrentUserToSupabase();
+    if (!synced) {
+      Object.assign(state.currentUser, prevSnapshot);
+      renderAll();
+      return;
+    }
+
+    state.selectedTrack = state.currentUser.is_competition_team ? 'lomba' : `kelas_${grade.toLowerCase()}`;
     closeModal();
     saveState();
     renderAll();
@@ -4481,8 +4817,8 @@ const App = (() => {
 
   function confirmSubmitQuizModal() {
     const questions = getActiveQuizQuestions();
-    const answeredCount = Object.keys(state.quizSession.answers).length;
-    const unanswered = questions.length - answeredCount;
+    const answeredCount = countValidPackageAnswers(questions, state.quizSession.answers);
+    const unanswered = Math.max(0, questions.length - answeredCount);
     const root = document.getElementById('modal-root');
     if (!root) return;
 
@@ -4490,15 +4826,33 @@ const App = (() => {
       <div class="modal-backdrop" onclick="App.closeModal()">
         <div class="modal-panel" onclick="event.stopPropagation()">
           <h3 style="font-size: 1.25rem; margin-bottom: 8px;">Kumpulkan Jawaban Kuis Harian Sekarang?</h3>
-          <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 16px;">
-            Anda telah menjawab <strong>${answeredCount} dari ${questions.length} soal</strong>.
-            ${unanswered > 0 ? `<span style="color: var(--accent-danger); font-weight: 700;">Masih ada ${unanswered} soal yang belum dipilih!</span>` : 'Seluruh soal sudah terjawab.'}
-            Sesuai aturan <strong>Single Official Attempt (FR-QUIZ-04)</strong>, jawaban resmi hanya dapat dikirim 1 kali hari ini.
+          <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px;">
+            Anda telah menjawab <strong class="tabular-nums">${answeredCount} dari ${questions.length} soal</strong>.
+            ${unanswered === 0 ? 'Seluruh soal sudah terjawab lengkap (<strong>Streak +1 akan dihitung</strong>).' : ''}
           </p>
-          <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          ${
+            unanswered > 0
+              ? `
+            <div style="background: rgba(220, 38, 38, 0.08); border: 1px solid var(--accent-danger); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.85rem; line-height: 1.55;">
+              <div style="font-weight: 800; color: var(--accent-danger); margin-bottom: 4px;">
+                ⚠ Peringatan: Masih ada ${unanswered} soal belum terjawab!
+              </div>
+              <div style="color: var(--text-primary);">
+                Jika Anda mengumpulkan sekarang, <strong>Daily Streak hari ini TIDAK akan dihitung</strong> (streak hanya dihitung jika SEMUA soal paket terjawab valid A–E).
+                ${answeredCount === 0 ? ' Selain itu, karena belum ada jawaban valid, <strong>XP yang diperoleh adalah 0 XP</strong>.' : ''}
+                Percobaan tetap terkunci dan tidak dapat diulang hari ini.
+              </div>
+            </div>
+          `
+              : ''
+          }
+          <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 16px;">
+            Sesuai aturan <strong>Single Official Attempt (FR-QUIZ-04)</strong>, jawaban resmi hanya dapat dikirim 1 kali per hari WIB.
+          </p>
+          <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline" onclick="App.closeModal()">Periksa Kembali</button>
-            <button type="button" class="btn btn-emerald" onclick="App.closeModal(); App.submitDailyQuiz(false);">
-              Ya, Kumpulkan &amp; Buka Pembahasan
+            <button type="button" class="btn ${unanswered > 0 ? 'btn-danger' : 'btn-emerald'}" onclick="App.closeModal(); App.submitDailyQuiz(false);">
+              ${unanswered > 0 ? 'Tetap Kumpulkan (Tanpa Streak)' : 'Ya, Kumpulkan &amp; Buka Pembahasan'}
             </button>
           </div>
         </div>
@@ -4839,7 +5193,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
                 !isAdminUser
                   ? `
                 <span class="badge badge-monochrome">Kelas ${escapeHtml(u.grade || 'X')} AKL</span>
-                <span class="badge badge-emerald tabular-nums">Streak ${u.current_streak || 0} Hari</span>
+                <span class="badge badge-emerald tabular-nums">Streak ${getEffectiveActiveStreak(u)} Hari</span>
                 <span class="badge badge-amber tabular-nums">${formatNum(u.total_xp || 0)} XP</span>
               `
                   : `<span class="badge badge-emerald">Akses Penuh Admin CMS</span>`
@@ -4948,12 +5302,18 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     addManualStagingQuestion,
     removeStagingQuestion,
     clearStagingQuestions,
+    setStagingTargetBank,
     updateStagingField,
     updateStagingOption,
+    parseRawDocumentTextToQuestions,
+    validateStagingQuestionsForPublish,
+    getEffectiveActiveStreak,
     publishStagingToQuestionBank,
     autoGenerateMixedQuizPackage,
     toggleScheduleDayStatus,
     deleteModuleAdmin,
+    fetchAdminStudentsFromSupabase,
+    adminToggleCompetitionTeam,
     toggleUserRoleSuperAdmin,
     resetAllDemoData,
     openGoogleLoginModal,

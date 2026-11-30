@@ -6,14 +6,14 @@
   <meta name="theme-color" content="#111111" />
   <meta name="description" content="Club AKL — Portal Belajar Terpadu (Modul PDF & Video Pembahasan) dan Kuis Harian 24-Jam Akuntansi SMK PL Tarcisius. Terinspirasi dari Ruangguru & Zenius, 100% Akses Gratis Siswa." />
   <title>Club AKL — Portal Belajar & Kuis Harian Akuntansi SMK PL Tarcisius</title>
-  <link rel="manifest" href="./manifest.webmanifest?v=9.1" />
+  <link rel="manifest" href="./manifest.webmanifest?v=9.2" />
   <link rel="icon" type="image/png" href="./assets/logo-akl.png" />
   <link rel="apple-touch-icon" href="./assets/logo-akl.png" />
-  <link rel="stylesheet" href="./styles.css?v=9.1" />
+  <link rel="stylesheet" href="./styles.css?v=9.2" />
   <script>
     (function () {
       try {
-        if (localStorage.getItem('club_akl_sw_purged_v91') !== '1') {
+        if (localStorage.getItem('club_akl_sw_purged_v92') !== '1') {
           localStorage.removeItem('club_akl_tarcisius_prod_v1');
           localStorage.removeItem('club_akl_tarcisius_prod_v2');
           localStorage.removeItem('club_akl_offline_modules_v1');
@@ -21,11 +21,11 @@
           if ('caches' in window) {
             caches.keys().then(function (keys) {
               keys.forEach(function (k) {
-                if (k.indexOf('v9.1') === -1) caches.delete(k);
+                if (k.indexOf('v9.2') === -1) caches.delete(k);
               });
             });
           }
-          localStorage.setItem('club_akl_sw_purged_v91', '1');
+          localStorage.setItem('club_akl_sw_purged_v92', '1');
         }
       } catch (e) {}
     })();
@@ -220,10 +220,10 @@
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <!-- SCRIPTS: Inti Aplikasi dimuat cepat; library parser berat dimuat non-blocking (async/defer) -->
-  <script src="./config.js?v=9.1"></script>
+  <script src="./config.js?v=9.2"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./data.js?v=9.1"></script>
-  <script src="./app.js?v=9.1"></script>
+  <script src="./data.js?v=9.2"></script>
+  <script src="./app.js?v=9.2"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" async defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" async defer></script>

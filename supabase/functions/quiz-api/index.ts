@@ -46,7 +46,11 @@ Deno.serve(async (req: Request) => {
       });
 
       if (error) {
-        return jsonResponse({ error: "QUIZ_FETCH_FAILED", message: error.message }, 403);
+        const isInsufficient = Boolean(error.message && error.message.includes("INSUFFICIENT_QUESTION_BANK"));
+        return jsonResponse(
+          { error: isInsufficient ? "INSUFFICIENT_QUESTION_BANK" : "QUIZ_FETCH_FAILED", message: error.message },
+          isInsufficient ? 422 : 403
+        );
       }
       return jsonResponse(data, 200);
     }
@@ -55,21 +59,41 @@ Deno.serve(async (req: Request) => {
     if (req.method === "POST") {
       const body = await req.json().catch(() => ({}));
       const action = body?.action || "submit";
+      const attemptId = typeof body?.attemptId === "string" ? body.attemptId.trim() : "";
+
+      if (!attemptId) {
+        return jsonResponse(
+          { error: "SESSION_NOT_STARTED", message: "ID sesi kuis (attemptId) wajib disertakan. Mulai sesi kuis terlebih dahulu." },
+          400
+        );
+      }
 
       if (action === "draft") {
         const { data, error } = await supabaseUser.rpc("save_quiz_draft_answers", {
+          p_attempt_id: attemptId,
           p_answers: body?.answers || {}
         });
-        if (error) return jsonResponse({ error: "DRAFT_SAVE_FAILED", message: error.message }, 400);
+        if (error) {
+          const isExpired = Boolean(error.message && error.message.includes("QUIZ_EXPIRED"));
+          return jsonResponse(
+            { error: isExpired ? "QUIZ_EXPIRED" : "DRAFT_SAVE_FAILED", message: error.message },
+            isExpired ? 409 : 400
+          );
+        }
         return jsonResponse(data, 200);
       }
 
       const { data, error } = await supabaseUser.rpc("submit_daily_quiz", {
+        p_attempt_id: attemptId,
         p_answers: body?.answers || {}
       });
 
       if (error) {
-        return jsonResponse({ error: "QUIZ_SUBMIT_FAILED", message: error.message }, 400);
+        const isNotStarted = Boolean(error.message && error.message.includes("SESSION_NOT_STARTED"));
+        return jsonResponse(
+          { error: isNotStarted ? "SESSION_NOT_STARTED" : "QUIZ_SUBMIT_FAILED", message: error.message },
+          400
+        );
       }
       return jsonResponse(data, 200);
     }

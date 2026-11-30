@@ -1,14 +1,14 @@
-const CACHE_NAME = 'club-akl-shell-v9.1';
-const DATA_CACHE_NAME = 'club-akl-materials-v9.1';
+const CACHE_NAME = 'club-akl-shell-v9.2';
+const DATA_CACHE_NAME = 'club-akl-materials-v9.2';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=9.1',
-  './config.js?v=9.1',
-  './data.js?v=9.1',
-  './app.js?v=9.1',
-  './manifest.webmanifest?v=9.1',
+  './styles.css?v=9.2',
+  './config.js?v=9.2',
+  './data.js?v=9.2',
+  './app.js?v=9.2',
+  './manifest.webmanifest?v=9.2',
   './assets/logo-akl.png',
   './assets/logo-akl.svg'
 ];
@@ -45,7 +45,9 @@ self.addEventListener('fetch', (event) => {
     url.pathname.includes('/functions/v1/') ||
     url.pathname.startsWith('/api/quiz/') ||
     url.pathname.includes('/rpc/get_or_start_daily_quiz') ||
+    url.pathname.includes('/rpc/save_quiz_draft_answers') ||
     url.pathname.includes('/rpc/submit_daily_quiz') ||
+    url.pathname.includes('/rpc/admin_set_competition_team') ||
     url.pathname.includes('/rpc/get_server_time')
   ) {
     return;

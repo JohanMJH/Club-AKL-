@@ -1,0 +1,7 @@
+# Jangan ikutkan skrip bantu lokal, tes, migrasi/konfigurasi Supabase lokal, maupun dump audit ke deploy produksi Vercel
+scripts/
+tests/
+supabase/
+_audit/
+docs/
+.agent/
