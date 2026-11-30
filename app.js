@@ -76,6 +76,7 @@ const App = (() => {
     quizzes: [],
     lastUpdatedAt: null
   };
+  let delegatedListenersBound = false;
 
   // ==========================================================================
   // LIGHTWEIGHT STALE-WHILE-REVALIDATE (SWR) CLIENT CACHE & OFFLINE STORAGE
@@ -210,7 +211,89 @@ const App = (() => {
   // ==========================================================================
   // INITIALIZATION & STATE PERSISTENCE
   // ==========================================================================
+  function initDelegatedEventHandlers() {
+    if (delegatedListenersBound) return;
+    delegatedListenersBound = true;
+
+    document.addEventListener('click', (event) => {
+      const target = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('[data-action]')
+        : null;
+      if (!target || target.disabled) return;
+
+      const action = target.dataset.action;
+      switch (action) {
+        case 'open-chapter-progress':
+          openChapterFromProgress(target.dataset.modId || '');
+          break;
+        case 'open-module-workspace':
+          openModuleWorkspace(target.dataset.modId || '', target.dataset.tab || 'baca');
+          break;
+        case 'download-module-pdf':
+          downloadModulePdf(target.dataset.modId || '');
+          break;
+        case 'start-topic-practice':
+          startTopicPracticeQuiz(
+            target.dataset.topicId || '',
+            target.dataset.topicTitle || '',
+            target.dataset.topicTrack || 'kelas_x'
+          );
+          break;
+        case 'jump-video-chapter':
+          jumpToVideoChapter(Number(target.dataset.chapterIdx));
+          break;
+        case 'claim-module':
+          claimModuleCompletion(target.dataset.modId || '');
+          break;
+        case 'select-topic-option':
+          selectTopicPracticeOption(target.dataset.questionId || '', target.dataset.optionKey || '');
+          break;
+        case 'select-quiz-option':
+          selectQuizOption(target.dataset.questionId || '', target.dataset.optionKey || '');
+          break;
+        case 'jump-quiz-question':
+          jumpToQuizQuestion(Number(target.dataset.questionIdx));
+          break;
+        case 'set-leaderboard-class':
+          setLeaderboardFilter(null, target.dataset.classKey || 'ALL');
+          break;
+        case 'open-attach-table':
+          openAttachTableModal(Number(target.dataset.stagingIdx));
+          break;
+        case 'remove-staging-question':
+          removeStagingQuestion(Number(target.dataset.stagingIdx));
+          break;
+        case 'delete-module-admin':
+          deleteModuleAdmin(target.dataset.modId || '');
+          break;
+        case 'toggle-competition-team':
+          adminToggleCompetitionTeam(target.dataset.studentId || '', target.dataset.nextTeam === 'true');
+          break;
+        case 'save-attached-table':
+          saveAttachedTable(Number(target.dataset.stagingIdx));
+          break;
+        default:
+          break;
+      }
+    });
+
+    document.addEventListener('change', (event) => {
+      const target = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('[data-change-action]')
+        : null;
+      if (!target) return;
+
+      const action = target.dataset.changeAction;
+      if (action === 'update-staging-field') {
+        updateStagingField(Number(target.dataset.stagingIdx), target.dataset.field || '', target.value);
+      } else if (action === 'update-staging-option') {
+        updateStagingOption(Number(target.dataset.stagingIdx), target.dataset.optionKey || '', target.value);
+      }
+    });
+  }
+
   function init() {
+    initDelegatedEventHandlers();
     loadState();
     restoreOfflineCachedModules();
     applyTheme(state.theme);
@@ -239,7 +322,7 @@ const App = (() => {
     // Register Service Worker for PWA (App Shell + Stale-While-Revalidate Offline)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=9.2', { updateViaCache: 'none' })
+        .register('./sw.js?v=9.3', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -1007,7 +1090,7 @@ const App = (() => {
     const isDone = state.completedModuleIds.includes(mod.id);
     const pct = isDone ? 100 : 0;
     return `
-      <div class="card card-interactive" style="padding: 16px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;" onclick="App.openChapterFromProgress('${mod.id}')">
+      <div class="card card-interactive" style="padding: 16px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;" data-action="open-chapter-progress" data-mod-id="${escapeHtml(mod.id)}">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
             <span class="badge badge-monochrome tabular-nums">BAB ${mod.chapter_order || 1}</span>
@@ -1264,19 +1347,19 @@ const App = (() => {
 
                 <div style="display: flex; flex-direction: column; gap: 8px;">
                   <div class="module-actions-grid">
-                    <button type="button" class="btn ${isSelected && currentTab === 'baca' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.openModuleWorkspace('${mod.id}', 'baca')">
+                    <button type="button" class="btn ${isSelected && currentTab === 'baca' ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="open-module-workspace" data-mod-id="${escapeHtml(mod.id)}" data-tab="baca">
                       Baca Materi
                     </button>
-                    <button type="button" class="btn ${isSelected && currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.openModuleWorkspace('${mod.id}', 'video')">
+                    <button type="button" class="btn ${isSelected && currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="open-module-workspace" data-mod-id="${escapeHtml(mod.id)}" data-tab="video">
                       Video Pembahasan
                     </button>
                   </div>
 
                   <div class="module-actions-grid">
-                    <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${mod.id}')">
+                    <button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
                       Unduh PDF / Cetak
                     </button>
-                    <button type="button" class="btn btn-emerald btn-sm" onclick="App.startTopicPracticeQuiz('${modTopicId}', '${escapeHtml(formatChapterTitle(mod))}', '${mod.track || 'kelas_x'}')">
+                    <button type="button" class="btn btn-emerald btn-sm" data-action="start-topic-practice" data-topic-id="${escapeHtml(modTopicId)}" data-topic-title="${escapeHtml(formatChapterTitle(mod))}" data-topic-track="${escapeHtml(mod.track || 'kelas_x')}">
                       Latihan Bab Ini →
                     </button>
                   </div>
@@ -1307,7 +1390,7 @@ const App = (() => {
             <button type="button" class="btn ${currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('video')">
               Video Pembahasan (Hemat Kuota)
             </button>
-            <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${activeModule.id}')">
+            <button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(activeModule.id)}">
               Unduh PDF / Cetak
             </button>
           </div>
@@ -1373,7 +1456,7 @@ const App = (() => {
                 ${chapters
                   .map(
                     (ch, idx) => `
-                  <button type="button" class="chapter-item-btn ${idx === state.activeVideoChapterIdx && currentTab === 'video' ? 'active' : ''}" onclick="App.jumpToVideoChapter(${idx})">
+                  <button type="button" class="chapter-item-btn ${idx === state.activeVideoChapterIdx && currentTab === 'video' ? 'active' : ''}" data-action="jump-video-chapter" data-chapter-idx="${idx}">
                     <span class="chapter-timestamp-pill tabular-nums">${escapeHtml(ch.time)}</span>
                     <div>
                       <div style="font-weight: 700; font-size: 0.86rem; margin-bottom: 2px;">${escapeHtml(ch.title)}</div>
@@ -1398,7 +1481,7 @@ const App = (() => {
               <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 12px;">
                 Setelah selesai mempelajari ringkasan tabel akuntansi di atas, tandai selesai untuk mengklaim progres ke server.
               </p>
-              <button type="button" class="btn ${isActiveCompleted ? 'btn-subtle' : 'btn-emerald'}" style="width: 100%;" onclick="App.claimModuleCompletion('${activeModule.id}')">
+              <button type="button" class="btn ${isActiveCompleted ? 'btn-subtle' : 'btn-emerald'}" style="width: 100%;" data-action="claim-module" data-mod-id="${escapeHtml(activeModule.id)}">
                 ${isActiveCompleted ? '✓ Modul Sudah Ditandai Selesai (+20 XP Diklaim)' : 'Tandai Selesai Belajar & Klaim +20 XP'}
               </button>
             </div>
@@ -1413,7 +1496,7 @@ const App = (() => {
               Langsung uji pemahaman Anda dengan mengerjakan soal latihan yang difilter khusus untuk topik <strong>${escapeHtml(activeModule.title)}</strong>.
             </div>
           </div>
-          <button type="button" class="btn btn-primary btn-lg" onclick="App.startTopicPracticeQuiz('${topicId}', '${escapeHtml(activeModule.title)}', '${activeModule.track}')">
+          <button type="button" class="btn btn-primary btn-lg" data-action="start-topic-practice" data-topic-id="${escapeHtml(topicId)}" data-topic-title="${escapeHtml(activeModule.title)}" data-topic-track="${escapeHtml(activeModule.track || 'kelas_x')}">
             Latihan Soal Topik Ini →
           </button>
         </div>
@@ -1435,7 +1518,7 @@ const App = (() => {
             <h3 style="font-size: 1.15rem; margin-top: 3px;">${escapeHtml(mod.title)}</h3>
             ${pdf?.competency ? `<div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">${escapeHtml(pdf.competency)}</div>` : ''}
           </div>
-          <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${mod.id}')">
+          <button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
             Unduh PDF / Cetak
           </button>
         </div>
@@ -2183,7 +2266,7 @@ const App = (() => {
                       <button
                         type="button"
                         class="mcq-option-btn ${!isSubmitted && isSelected ? 'selected' : ''} ${isKey ? 'review-correct' : ''} ${isWrongChoice ? 'review-wrong' : ''}"
-                        ${isSubmitted ? 'disabled style="cursor:default;"' : `onclick="App.selectTopicPracticeOption('${q.id}', '${optKey}')"`}
+                        ${isSubmitted ? 'disabled style="cursor:default;"' : `data-action="select-topic-option" data-question-id="${escapeHtml(q.id)}" data-option-key="${escapeHtml(optKey)}"`}
                       >
                         <span class="mcq-option-key">${optKey}</span>
                         <span class="tabular-nums" style="font-size: 0.92rem;">${escapeHtml(optText)}</span>
@@ -2405,7 +2488,7 @@ const App = (() => {
                   if (!optText) return '';
                   const isSel = selectedOpt === optKey;
                   return `
-                    <button type="button" class="mcq-option-btn ${isSel ? 'selected' : ''}" onclick="App.selectQuizOption('${q.id}', '${optKey}')">
+                    <button type="button" class="mcq-option-btn ${isSel ? 'selected' : ''}" data-action="select-quiz-option" data-question-id="${escapeHtml(q.id)}" data-option-key="${escapeHtml(optKey)}">
                       <span class="mcq-option-key">${optKey}</span>
                       <span class="tabular-nums" style="font-size: 0.94rem; font-weight: ${isSel ? '700' : '500'}; padding-top: 3px;">
                         ${escapeHtml(optText)}
@@ -2418,13 +2501,13 @@ const App = (() => {
 
             <!-- Navigasi Soal Sebelumnya / Selanjutnya -->
             <div class="quiz-step-nav" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border-color);">
-              <button type="button" class="btn btn-outline" ${qIdx === 0 ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''} onclick="App.jumpToQuizQuestion(${qIdx - 1})">
+              <button type="button" class="btn btn-outline" ${qIdx === 0 ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''} data-action="jump-quiz-question" data-question-idx="${qIdx - 1}">
                 ← Soal Sebelumnya
               </button>
 
               ${
                 qIdx < questions.length - 1
-                  ? `<button type="button" class="btn btn-primary" onclick="App.jumpToQuizQuestion(${qIdx + 1})">Soal Selanjutnya →</button>`
+                  ? `<button type="button" class="btn btn-primary" data-action="jump-quiz-question" data-question-idx="${qIdx + 1}">Soal Selanjutnya →</button>`
                   : `<button type="button" class="btn btn-emerald" onclick="App.confirmSubmitQuizModal()">Kumpulkan Jawaban (${answeredCount}/${questions.length})</button>`
               }
             </div>
@@ -2439,8 +2522,8 @@ const App = (() => {
                   const hasAns = Boolean(state.quizSession.answers[item.id]);
                   const isCurr = idx === qIdx;
                   return `
-                    <button type="button" class="q-num-btn ${isCurr ? 'current' : ''} ${hasAns ? 'answered' : ''}" onclick="App.jumpToQuizQuestion(${idx})">
-                      ${item.number}
+                    <button type="button" class="q-num-btn ${isCurr ? 'current' : ''} ${hasAns ? 'answered' : ''}" data-action="jump-quiz-question" data-question-idx="${idx}">
+                      ${escapeHtml(item.number)}
                     </button>
                   `;
                 })
@@ -2650,10 +2733,10 @@ const App = (() => {
           </div>
 
           <div class="quiz-step-nav" style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color);">
-            <button type="button" class="btn btn-outline" ${qIdx === 0 ? 'disabled style="opacity:0.4;"' : ''} onclick="App.jumpToQuizQuestion(${qIdx - 1})">
+            <button type="button" class="btn btn-outline" ${qIdx === 0 ? 'disabled style="opacity:0.4;"' : ''} data-action="jump-quiz-question" data-question-idx="${qIdx - 1}">
               ← Pembahasan No. ${qIdx}
             </button>
-            <button type="button" class="btn btn-primary" ${qIdx === questions.length - 1 ? 'disabled style="opacity:0.4;"' : ''} onclick="App.jumpToQuizQuestion(${qIdx + 1})">
+            <button type="button" class="btn btn-primary" ${qIdx === questions.length - 1 ? 'disabled style="opacity:0.4;"' : ''} data-action="jump-quiz-question" data-question-idx="${qIdx + 1}">
               Pembahasan No. ${qIdx + 2} →
             </button>
           </div>
@@ -2671,8 +2754,8 @@ const App = (() => {
               .map((item, idx) => {
                 const ok = state.quizSession.answers[item.id] === item.correct_option;
                 return `
-                  <button type="button" class="q-num-btn ${idx === qIdx ? 'current' : ''} ${ok ? 'correct-num' : 'wrong-num'}" onclick="App.jumpToQuizQuestion(${idx})">
-                    ${item.number}
+                  <button type="button" class="q-num-btn ${idx === qIdx ? 'current' : ''} ${ok ? 'correct-num' : 'wrong-num'}" data-action="jump-quiz-question" data-question-idx="${idx}">
+                    ${escapeHtml(item.number)}
                   </button>
                 `;
               })
@@ -2793,8 +2876,8 @@ const App = (() => {
           ]
             .map(
               (f) => `
-            <button type="button" class="btn ${state.leaderboardClassFilter === f.key ? 'btn-primary' : 'btn-subtle'} btn-sm" onclick="App.setLeaderboardFilter(null, '${f.key}')">
-              ${f.label}
+            <button type="button" class="btn ${state.leaderboardClassFilter === f.key ? 'btn-primary' : 'btn-subtle'} btn-sm" data-action="set-leaderboard-class" data-class-key="${escapeHtml(f.key)}">
+              ${escapeHtml(f.label)}
             </button>
           `
             )
@@ -2813,7 +2896,7 @@ const App = (() => {
                 <div class="rank-medal">#${actualRank}</div>
                 <div style="font-weight: 800; font-size: 1.02rem; margin-bottom: 4px;">${escapeHtml(u.full_name)}</div>
                 <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 10px;">
-                  Kelas ${u.grade} AKL ${u.is_competition_team ? '• Tim Lomba' : ''}
+                  Kelas ${escapeHtml(u.grade)} AKL ${u.is_competition_team ? '• Tim Lomba' : ''}
                 </div>
                 <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; color: var(--accent-amber);">
                   ${formatNum(xpVal)} XP
@@ -2855,7 +2938,7 @@ const App = (() => {
                         <div style="font-weight: 700;">${escapeHtml(u.full_name)} ${isMe ? '<span class="badge badge-emerald" style="margin-left:6px;">ANDA</span>' : ''}</div>
                       </td>
                       <td>
-                        <span class="badge badge-monochrome">Kelas ${u.grade}</span>
+                        <span class="badge badge-monochrome">Kelas ${escapeHtml(u.grade)}</span>
                         ${u.is_competition_team ? '<span class="badge badge-amber" style="margin-left:4px;">Tim Lomba</span>' : ''}
                       </td>
                       <td>
@@ -3098,7 +3181,7 @@ const App = (() => {
                     <div style="width: 100%; height: 8px; background: var(--bg-surface); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-color); margin-bottom: 10px;">
                       <div style="width: ${pct}%; height: 100%; background: var(--accent-emerald);"></div>
                     </div>
-                    <button type="button" class="btn btn-subtle btn-sm" onclick="App.openChapterFromProgress('${mod.id}')">
+                    <button type="button" class="btn btn-subtle btn-sm" data-action="open-chapter-progress" data-mod-id="${escapeHtml(mod.id)}">
                       ${isDone ? 'Buka Kembali Bab Ini →' : `Pelajari Bab ${mod.chapter_order || 1} →`}
                     </button>
                   </div>
@@ -3270,21 +3353,21 @@ const App = (() => {
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                       <span class="badge badge-monochrome tabular-nums">SOAL #${idx + 1}</span>
                       ${!hasValidKey ? '<span class="badge badge-danger">Kunci Wajib Dipilih</span>' : ''}
-                      <select class="form-select" style="width: auto; padding: 5px 10px; font-size: 0.8rem; font-weight: 700;" onchange="App.updateStagingField(${idx}, 'track', this.value)">
+                      <select class="form-select" style="width: auto; padding: 5px 10px; font-size: 0.8rem; font-weight: 700;" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="track">
                         <option value="kelas_x" ${sq.track === 'kelas_x' ? 'selected' : ''}>Kelas X</option>
                         <option value="kelas_xi" ${sq.track === 'kelas_xi' ? 'selected' : ''}>Kelas XI</option>
                         <option value="kelas_xii" ${sq.track === 'kelas_xii' ? 'selected' : ''}>Kelas XII</option>
                         <option value="lomba" ${sq.track === 'lomba' ? 'selected' : ''}>Tim Lomba LKS</option>
                       </select>
-                      <input type="text" list="staging-topic-id-list" class="form-input" style="width: 150px; padding: 5px 10px; font-size: 0.8rem; font-family: var(--font-mono);" value="${escapeHtml(sq.topic_id || '')}" onchange="App.updateStagingField(${idx}, 'topic_id', this.value)" placeholder="${targetBank === 'practice_questions' ? 'topic_id wajib (bab-1)' : 'topic_id (opsional)'}" />
-                      <input type="text" class="form-input" style="width: 220px; padding: 5px 10px; font-size: 0.8rem;" value="${escapeHtml(sq.topic_tag)}" onchange="App.updateStagingField(${idx}, 'topic_tag', this.value)" placeholder="Label Topik Akuntansi" />
+                      <input type="text" list="staging-topic-id-list" class="form-input" style="width: 150px; padding: 5px 10px; font-size: 0.8rem; font-family: var(--font-mono);" value="${escapeHtml(sq.topic_id || '')}" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="topic_id" placeholder="${targetBank === 'practice_questions' ? 'topic_id wajib (bab-1)' : 'topic_id (opsional)'}" />
+                      <input type="text" class="form-input" style="width: 220px; padding: 5px 10px; font-size: 0.8rem;" value="${escapeHtml(sq.topic_tag)}" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="topic_tag" placeholder="Label Topik Akuntansi" />
                     </div>
 
                     <div style="display: flex; gap: 8px;">
-                      <button type="button" class="btn btn-subtle btn-sm" onclick="App.openAttachTableModal(${idx})">
+                      <button type="button" class="btn btn-subtle btn-sm" data-action="open-attach-table" data-staging-idx="${idx}">
                         ${sq.table_data ? 'Edit Lampiran Tabel' : '+ Sisipkan Tabel Akuntansi'}
                       </button>
-                      <button type="button" class="btn btn-subtle btn-sm" style="color: var(--accent-danger);" onclick="App.removeStagingQuestion(${idx})">
+                      <button type="button" class="btn btn-subtle btn-sm" style="color: var(--accent-danger);" data-action="remove-staging-question" data-staging-idx="${idx}">
                         Hapus
                       </button>
                     </div>
@@ -3292,7 +3375,7 @@ const App = (() => {
 
                   <div style="margin-bottom: 12px;">
                     <label class="form-label">Teks Pertanyaan:</label>
-                    <textarea class="form-textarea" rows="3" onchange="App.updateStagingField(${idx}, 'question_text', this.value)">${escapeHtml(sq.question_text)}</textarea>
+                    <textarea class="form-textarea" rows="3" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="question_text">${escapeHtml(sq.question_text)}</textarea>
                   </div>
 
                   ${
@@ -3321,7 +3404,7 @@ const App = (() => {
                         (k) => `
                       <div>
                         <label class="form-label">Opsi ${k} ${sq.correct_option === k ? '(Kunci)' : ''}:</label>
-                        <input type="text" class="form-input tabular-nums" value="${escapeHtml(sq.options[k] || '')}" onchange="App.updateStagingOption(${idx}, '${k}', this.value)" />
+                        <input type="text" class="form-input tabular-nums" value="${escapeHtml(sq.options[k] || '')}" data-change-action="update-staging-option" data-staging-idx="${idx}" data-option-key="${escapeHtml(k)}" />
                       </div>
                     `
                       )
@@ -3331,7 +3414,7 @@ const App = (() => {
                   <div class="staging-key-grid" style="display: grid; grid-template-columns: 200px 1fr; gap: 12px;">
                     <div>
                       <label class="form-label">Kunci Jawaban Benar (Wajib):</label>
-                      <select class="form-select" onchange="App.updateStagingField(${idx}, 'correct_option', this.value)">
+                      <select class="form-select" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="correct_option">
                         <option value="" ${!hasValidKey ? 'selected' : ''}>-- Wajib Pilih Kunci (A–E) --</option>
                         ${['A', 'B', 'C', 'D', 'E']
                           .map((k) => `<option value="${k}" ${sq.correct_option === k ? 'selected' : ''}>Kunci: Opsi ${k}</option>`)
@@ -3340,7 +3423,7 @@ const App = (() => {
                     </div>
                     <div>
                       <label class="form-label">Pembahasan Langkah demi Langkah:</label>
-                      <input type="text" class="form-input" value="${escapeHtml(sq.explanation_text)}" onchange="App.updateStagingField(${idx}, 'explanation_text', this.value)" />
+                      <input type="text" class="form-input" value="${escapeHtml(sq.explanation_text)}" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="explanation_text" />
                     </div>
                   </div>
                 </div>
@@ -4138,7 +4221,7 @@ const App = (() => {
                     }</td>
                     <td style="font-weight: 800; color: var(--accent-amber);">+${m.xp_reward || 20} XP</td>
                     <td>
-                      <button type="button" class="btn btn-subtle btn-sm" style="color: var(--accent-danger);" onclick="App.deleteModuleAdmin('${m.id}')">
+                      <button type="button" class="btn btn-subtle btn-sm" style="color: var(--accent-danger);" data-action="delete-module-admin" data-mod-id="${escapeHtml(m.id)}">
                         Hapus Bab
                       </button>
                     </td>
@@ -4334,7 +4417,9 @@ const App = (() => {
                       <button
                         type="button"
                         class="btn ${s.is_competition_team ? 'btn-amber' : 'btn-outline'} btn-sm"
-                        onclick="App.adminToggleCompetitionTeam('${escapeHtml(s.id)}', ${s.is_competition_team ? 'false' : 'true'})"
+                        data-action="toggle-competition-team"
+                        data-student-id="${escapeHtml(s.id)}"
+                        data-next-team="${s.is_competition_team ? 'false' : 'true'}"
                       >
                         ${s.is_competition_team ? '✓ Tim Lomba (Cabut)' : '+ Tetapkan Tim Lomba'}
                       </button>
@@ -5065,7 +5150,7 @@ Utang Dagang | — | 19.200.000</textarea>
 
           <div style="display: flex; justify-content: flex-end; gap: 10px;">
             <button type="button" class="btn btn-outline" onclick="App.closeModal()">Batal</button>
-            <button type="button" class="btn btn-primary" onclick="App.saveAttachedTable(${stagingIdx})">
+            <button type="button" class="btn btn-primary" data-action="save-attached-table" data-staging-idx="${stagingIdx}">
               Pasang Tabel ke Soal #${stagingIdx + 1}
             </button>
           </div>
@@ -5417,7 +5502,9 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     if (!stack) return;
     const item = document.createElement('div');
     item.className = 'toast-item';
-    item.innerHTML = `<span>${escapeHtml(msg)}</span>`;
+    const span = document.createElement('span');
+    span.textContent = String(msg ?? '');
+    item.appendChild(span);
     stack.appendChild(item);
     setTimeout(() => {
       item.style.opacity = '0';

@@ -135,7 +135,20 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
       matchMedia: () => ({ matches: false }),
       addEventListener: () => {},
       location: { protocol: 'http:', hostname: '127.0.0.1', pathname },
-      history: { replaceState: () => {}, pushState: () => {} },
+      history: {
+        replaceState: (_, __, url) => {
+          if (url) {
+            sandbox.window.location.pathname = url;
+            sandbox.location.pathname = url;
+          }
+        },
+        pushState: (_, __, url) => {
+          if (url) {
+            sandbox.window.location.pathname = url;
+            sandbox.location.pathname = url;
+          }
+        },
+      },
       scrollTo: () => {},
     },
     document: {
@@ -691,6 +704,203 @@ try {
       !('duration_minutes' in capturedInsertedModule) &&
       !('pdf_size_kb' in capturedInsertedModule),
     `inserted=${JSON.stringify(capturedInsertedModule)}`
+  );
+
+  // 1g. Bagian C: Zero onclick/onchange berinterpolasi data, teks ter-escape, & torture test judul/ID berisi ' " \ < > &
+  const remainingInlineDataHandlers = appSource.match(/on(?:click|change|input|submit)="[^"]*\$\{/g) || [];
+  const swSource = fs.readFileSync(path.join(REPO_ROOT, 'sw.js'), 'utf8');
+  const indexHtmlSource = fs.readFileSync(path.join(REPO_ROOT, 'index.html'), 'utf8');
+  check(
+    'Bagian C: Tidak ada lagi onclick/onchange yang menyisipkan data (${...}) di app.js & versi cache naik ke v9.3',
+    remainingInlineDataHandlers.length === 0 &&
+      swSource.includes('club-akl-shell-v9.3') &&
+      indexHtmlSource.includes('./app.js?v=9.3') &&
+      appSource.includes('./sw.js?v=9.3'),
+    `inlineHandlers=${remainingInlineDataHandlers.length}`
+  );
+
+  // Torture test judul & ID mengandung semua karakter berbahaya: ' " \ < > &
+  const nastyTitle = `Bab 1: Transaksi 'Kas' "Besar" \\ <img src=x onerror=alert(1)> & Co.`;
+  const nastyId = `id-'a'-"b"-\\-<tag>&z`;
+  const nastyTopicId = `bab-'1'-"x"-\\-<a>&b`;
+  const nastyQuestionId = `q-'1'-"2"-\\-<q>&r`;
+  let capturedRpcTopicParams = null;
+
+  const mockEscapeClient = {
+    rpc: (fn, params) => {
+      if (fn === 'get_topic_practice_questions') {
+        capturedRpcTopicParams = params;
+        return Promise.resolve({
+          data: [
+            {
+              id: nastyQuestionId,
+              topic_tag: `Topik 'A' "B" \\ <b> & C`,
+              question_text: `Soal '1' "2" \\ <script>x</script> & D`,
+              options: { A: `Opsi 'A' "1" \\ <i> & E` },
+            },
+          ],
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+    auth: {
+      getSession: () =>
+        Promise.resolve({
+          data: { session: { user: { id: '22222222-2222-4222-8222-222222222222', email: 'stu-c@example.invalid' } } },
+        }),
+    },
+    from: (table) => ({
+      select: () => {
+        if (table === 'users') {
+          return {
+            eq: () => ({
+              maybeSingle: () =>
+                Promise.resolve({
+                  data: {
+                    id: '22222222-2222-4222-8222-222222222222',
+                    email: 'stu-c@example.invalid',
+                    full_name: `Siswa 'C' "D" \\ <svg> & E`,
+                    role: 'student',
+                    grade: `XI'"><&`,
+                    is_onboarded: true,
+                  },
+                  error: null,
+                }),
+            }),
+          };
+        }
+        if (table === 'user_module_progress') return { eq: () => Promise.resolve({ data: [], error: null }) };
+        if (table === 'learning_modules') {
+          return {
+            eq: () => ({
+              order: () =>
+                Promise.resolve({
+                  data: [
+                    {
+                      id: nastyId,
+                      topic_id: nastyTopicId,
+                      track: 'kelas_x',
+                      track_label: 'Bab 1',
+                      chapter_order: 1,
+                      title: nastyTitle,
+                      description: `Desk '1' "2" \\ <script>bad()</script> & Co.`,
+                      pdf_filename: 'Bab1.pdf',
+                      youtube_video_id: 'dQw4w9WgXcQ',
+                      video_chapters: [],
+                      xp_reward: 20,
+                      is_published: true,
+                    },
+                  ],
+                  error: null,
+                }),
+            }),
+          };
+        }
+        return Promise.resolve({ data: [], error: null });
+      },
+    }),
+  };
+
+  const decodeHtmlAttr = (s) =>
+    String(s)
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&gt;/g, '>')
+      .replace(/&lt;/g, '<')
+      .replace(/&amp;/g, '&');
+
+  const escapeApp = loadAppHelpers({
+    pathname: '/materi',
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: {
+          id: '22222222-2222-4222-8222-222222222222',
+          email: 'stu-c@example.invalid',
+          full_name: `Siswa 'C' "D" \\ <svg> & E`,
+          role: 'student',
+          grade: `XI'"><&`,
+          is_onboarded: true,
+        },
+        currentView: 'materi',
+      }),
+    },
+    mockSupabaseClient: mockEscapeClient,
+  });
+  escapeApp.__sandbox.window.CLUB_AKL_DATA.learningModules = [
+    {
+      id: nastyId,
+      topic_id: nastyTopicId,
+      track: 'kelas_x',
+      track_label: 'Bab 1',
+      chapter_order: 1,
+      title: nastyTitle,
+      description: `Desk '1' "2" \\ <script>bad()</script> & Co.`,
+      pdf_filename: 'Bab1.pdf',
+      youtube_video_id: 'dQw4w9WgXcQ',
+      video_chapters: [],
+      xp_reward: 20,
+    },
+  ];
+  escapeApp.init();
+  await new Promise((r) => setTimeout(r, 15));
+  const escapedMateriHtml = escapeApp.__mainEl.innerHTML;
+
+  // Ekstrak data-* dari tombol Latihan Bab yang dirender dan simulasikan klik lewat delegated listener
+  const btnMatch = escapedMateriHtml.match(
+    /data-action="start-topic-practice"\s+data-topic-id="([^"]*)"\s+data-topic-title="([^"]*)"\s+data-topic-track="([^"]*)"/
+  );
+  let delegatedWorked = false;
+  let topicRenderedHtml = '';
+  if (btnMatch) {
+    const clickListeners = escapeApp.__docListeners.get('click') || [];
+    const fakeBtn = {
+      disabled: false,
+      dataset: {
+        action: 'start-topic-practice',
+        topicId: decodeHtmlAttr(btnMatch[1]),
+        topicTitle: decodeHtmlAttr(btnMatch[2]),
+        topicTrack: decodeHtmlAttr(btnMatch[3]),
+      },
+      closest: (sel) => (sel === '[data-action]' ? fakeBtn : null),
+    };
+    clickListeners.forEach((fn) => fn({ target: fakeBtn }));
+    await new Promise((r) => setTimeout(r, 20));
+    topicRenderedHtml = escapeApp.__mainEl.innerHTML;
+
+    // Simulasikan klik opsi soal dengan ID mengandung ' " \ < > &
+    const optMatch = topicRenderedHtml.match(
+      /data-action="select-topic-option"\s+data-question-id="([^"]*)"\s+data-option-key="([^"]*)"/
+    );
+    if (optMatch) {
+      const fakeOpt = {
+        disabled: false,
+        dataset: {
+          action: 'select-topic-option',
+          questionId: decodeHtmlAttr(optMatch[1]),
+          optionKey: decodeHtmlAttr(optMatch[2]),
+        },
+        closest: (sel) => (sel === '[data-action]' ? fakeOpt : null),
+      };
+      clickListeners.forEach((fn) => fn({ target: fakeOpt }));
+      const selectedHtml = escapeApp.__mainEl.innerHTML;
+      delegatedWorked =
+        capturedRpcTopicParams?.p_topic_id === nastyTopicId &&
+        selectedHtml.includes('mcq-option-btn selected');
+    }
+  }
+
+  check(
+    `Bagian C: Judul & ID berisi ' " \\ < > & ter-escape aman saat render dan delegated listener meneruskan nilai utuh tanpa rusak`,
+    Boolean(btnMatch) &&
+      !escapedMateriHtml.includes('<img src=x') &&
+      !escapedMateriHtml.includes('<script>bad()') &&
+      !topicRenderedHtml.includes('<script>x</script>') &&
+      escapedMateriHtml.includes('&lt;img src=x onerror=alert(1)&gt;') &&
+      decodeHtmlAttr(btnMatch[1]) === nastyTopicId &&
+      decodeHtmlAttr(btnMatch[2]) === nastyTitle &&
+      delegatedWorked,
+    `btnMatch=${Boolean(btnMatch)} rpcTopic=${capturedRpcTopicParams?.p_topic_id} delegatedWorked=${delegatedWorked}`
   );
 
   const AppHelpers = loadAppHelpers();
