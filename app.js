@@ -1214,12 +1214,14 @@ const App = (() => {
     persistOpenedModuleOffline(activeModule);
 
     const isActiveCompleted = state.completedModuleIds.includes(activeModule.id);
-    const chapters = Array.isArray(activeModule.video_chapters) && activeModule.video_chapters.length
-      ? activeModule.video_chapters
-      : [{ time: '00:00', seconds: 0, title: formatChapterTitle(activeModule), summary: activeModule.description }];
-    const activeChapter = chapters[state.activeVideoChapterIdx] || chapters[0];
+    const chapters = Array.isArray(activeModule.video_chapters)
+      ? activeModule.video_chapters.filter((ch) => ch && String(ch.time || '').trim() && String(ch.title || '').trim())
+      : [];
+    const hasChapters = chapters.length > 0;
+    const activeChapter = hasChapters ? chapters[state.activeVideoChapterIdx] || chapters[0] : null;
     const currentTab = state.studyModeTab === 'video' ? 'video' : 'baca';
     const safeYtId = extractSafeYouTubeId(activeModule.youtube_url || activeModule.youtube_video_id);
+    const ytStartParam = activeChapter && Number(activeChapter.seconds) > 0 ? `start=${Number(activeChapter.seconds)}&` : '';
     const topicId = activeModule.topic_id || activeModule.id;
 
     return `
@@ -1248,7 +1250,7 @@ const App = (() => {
               <article class="module-card ${isDone ? 'completed' : ''}" style="${isSelected ? 'border: 2px solid var(--text-primary);' : ''}">
                 <div>
                   <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
-                    <span class="badge badge-monochrome tabular-nums">BAB ${mod.chapter_order || 1} • ${mod.duration_minutes || 35} Menit</span>
+                    <span class="badge badge-monochrome tabular-nums">BAB ${mod.chapter_order || 1}</span>
                     <span class="badge ${isDone ? 'badge-emerald' : 'badge-monochrome'}">
                       ${isDone ? `✓ Selesai (+${mod.xp_reward || 20} XP)` : 'Belum Dipelajari'}
                     </span>
@@ -1322,7 +1324,7 @@ const App = (() => {
                       ? `
                         <div class="aspect-video">
                           <iframe
-                            src="https://www.youtube-nocookie.com/embed/${safeYtId}?start=${Number(activeChapter.seconds || 0)}&rel=0"
+                            src="https://www.youtube-nocookie.com/embed/${safeYtId}?${ytStartParam}rel=0"
                             title="${escapeHtml(activeModule.title)}"
                             loading="lazy"
                             referrerpolicy="strict-origin-when-cross-origin"
@@ -1339,19 +1341,26 @@ const App = (() => {
                   }
                   <div style="margin-top: 12px; padding: 14px 16px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
-                      <span class="badge badge-emerald tabular-nums">Chapter Aktif: ${escapeHtml(activeChapter.time)}</span>
+                      ${
+                        activeChapter
+                          ? `<span class="badge badge-emerald tabular-nums">Chapter Aktif: ${escapeHtml(activeChapter.time)}</span>`
+                          : `<span class="badge badge-monochrome">Video Pembahasan</span>`
+                      }
                       <button type="button" class="btn btn-subtle btn-sm" onclick="App.setStudyModeTab('baca')">Buka Ringkasan &amp; Tabel Jurnal →</button>
                     </div>
-                    <div style="font-weight: 800; font-size: 0.96rem; margin-top: 6px;">${escapeHtml(activeChapter.title)}</div>
-                    <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 4px;">${escapeHtml(activeChapter.summary)}</p>
+                    <div style="font-weight: 800; font-size: 0.96rem; margin-top: 6px;">${escapeHtml(activeChapter ? activeChapter.title : formatChapterTitle(activeModule))}</div>
+                    <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 4px;">${escapeHtml(activeChapter ? activeChapter.summary || '' : activeModule.description || '')}</p>
                   </div>
                 `
                 : renderInAppPdfViewer(activeModule)
             }
           </div>
 
-          <!-- Sisi Kanan: Chapter Timestamps & Klaim Progres XP -->
+          <!-- Sisi Kanan: Chapter Timestamps (hanya tampil jika ada) & Klaim Progres XP -->
           <div style="display: flex; flex-direction: column; gap: 16px;">
+            ${
+              hasChapters
+                ? `
             <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
               <div style="font-weight: 800; font-size: 0.92rem; margin-bottom: 4px;">
                 Daftar Penanda Waktu Video (Chapter Timestamps)
@@ -1368,7 +1377,7 @@ const App = (() => {
                     <span class="chapter-timestamp-pill tabular-nums">${escapeHtml(ch.time)}</span>
                     <div>
                       <div style="font-weight: 700; font-size: 0.86rem; margin-bottom: 2px;">${escapeHtml(ch.title)}</div>
-                      <div style="font-size: 0.76rem; color: var(--text-secondary);">${escapeHtml(ch.summary)}</div>
+                      <div style="font-size: 0.76rem; color: var(--text-secondary);">${escapeHtml(ch.summary || '')}</div>
                     </div>
                   </button>
                 `
@@ -1376,6 +1385,9 @@ const App = (() => {
                   .join('')}
               </div>
             </div>
+            `
+                : ''
+            }
 
             <!-- Box Klaim +20 XP -->
             <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
@@ -1424,7 +1436,7 @@ const App = (() => {
             ${pdf?.competency ? `<div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">${escapeHtml(pdf.competency)}</div>` : ''}
           </div>
           <button type="button" class="btn btn-subtle btn-sm" onclick="App.downloadModulePdf('${mod.id}')">
-            Unduh PDF (${formatNum(mod.pdf_size_kb || 1240)} KB)
+            Unduh PDF / Cetak
           </button>
         </div>
 
@@ -1561,34 +1573,40 @@ const App = (() => {
   function downloadModulePdf(modId) {
     const mod = window.CLUB_AKL_DATA.learningModules.find((m) => m.id === modId);
     if (!mod) return;
-    const pdf = mod.pdf_content;
+    const pdf = mod.pdf_content || {};
+    const chapters = Array.isArray(mod.video_chapters)
+      ? mod.video_chapters.filter((ch) => ch && ch.time && ch.title)
+      : [];
     const lines = [
       '========================================================================',
       'CLUB AKL — PROGRAM KEAHLIAN AKUNTANSI & KEUANGAN LEMBAGA (SMK PL TARCISIUS)',
-      pdf.subtitle,
+      pdf.subtitle || mod.track_label || 'MODUL RINGKASAN MATERI AKUNTANSI',
       '========================================================================',
-      `Judul Modul : ${mod.title}`,
-      `Kompetensi  : ${pdf.competency}`,
-      `Estimasi    : ${mod.duration_minutes} Menit | Reward: +${mod.xp_reward} XP`,
+      `Judul Modul : ${mod.title || ''}`,
+      ...(pdf.competency ? [`Kompetensi  : ${pdf.competency}`] : []),
+      `Reward      : +${mod.xp_reward || 20} XP`,
       '',
-      ...pdf.sections.map((s) => `${s.heading}\n${s.body}\n${s.formula ? `Rumus: ${s.formula}\n` : ''}`),
-      `--- ${pdf.ledger_title} ---`,
-      pdf.ledger_headers.join(' | '),
-      ...pdf.ledger_rows.map((r) => r.join(' | ')),
-      '',
-      'Daftar Chapter Video Pembahasan:',
-      ...mod.video_chapters.map((c) => `[${c.time}] ${c.title} — ${c.summary}`)
+      ...(mod.content_markdown ? [String(mod.content_markdown), ''] : []),
+      ...(Array.isArray(pdf.sections)
+        ? pdf.sections.map((s) => `${s.heading}\n${s.body}\n${s.formula ? `Rumus: ${s.formula}\n` : ''}`)
+        : []),
+      ...(Array.isArray(pdf.ledger_headers) && Array.isArray(pdf.ledger_rows)
+        ? [`--- ${pdf.ledger_title || 'Tabel Jurnal'} ---`, pdf.ledger_headers.join(' | '), ...pdf.ledger_rows.map((r) => r.join(' | ')), '']
+        : []),
+      ...(chapters.length > 0
+        ? ['Daftar Chapter Video Pembahasan:', ...chapters.map((c) => `[${c.time}] ${c.title}${c.summary ? ` — ${c.summary}` : ''}`)]
+        : [])
     ];
     const blob = new Blob([lines.join('\n')], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = mod.pdf_filename;
+    a.download = mod.pdf_filename || 'Modul_AKL.pdf';
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast(`Mengunduh ${mod.pdf_filename} (${formatNum(mod.pdf_size_kb)} KB)...`);
+    showToast(`Mengunduh ${mod.pdf_filename || 'Modul_AKL.pdf'}...`);
   }
 
   async function claimModuleCompletion(modId) {
@@ -4112,8 +4130,12 @@ const App = (() => {
                   <tr>
                     <td><span class="badge badge-monochrome tabular-nums">Bab ${m.chapter_order || idx + 1}</span></td>
                     <td style="font-weight: 700;">${escapeHtml(formatChapterTitle(m))}</td>
-                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">${escapeHtml(m.pdf_filename)} (${m.pdf_size_kb} KB)</td>
-                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">ID: ${escapeHtml(m.youtube_video_id)} (${(m.video_chapters || []).length} ts)</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">${escapeHtml(m.pdf_filename || '–')}</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.78rem;">${
+                      m.youtube_video_id
+                        ? `ID: ${escapeHtml(m.youtube_video_id)}${Array.isArray(m.video_chapters) && m.video_chapters.length > 0 ? ` (${m.video_chapters.length} chapter)` : ''}`
+                        : '–'
+                    }</td>
                     <td style="font-weight: 800; color: var(--accent-amber);">+${m.xp_reward || 20} XP</td>
                     <td>
                       <button type="button" class="btn btn-subtle btn-sm" style="color: var(--accent-danger);" onclick="App.deleteModuleAdmin('${m.id}')">
@@ -4470,10 +4492,8 @@ const App = (() => {
           chapter_order: Number(row.chapter_order) || 1,
           title: row.title,
           description: row.description,
-          duration_minutes: row.duration_minutes || 35,
           pdf_filename: row.pdf_filename || row.pdf_url || 'Modul_AKL.pdf',
           pdf_url: row.pdf_url || row.pdf_filename || '',
-          pdf_size_kb: row.pdf_size_kb || 1400,
           youtube_video_id: extractSafeYouTubeId(row.youtube_url || row.youtube_video_id) || row.youtube_video_id,
           youtube_url: row.youtube_url || '',
           content_markdown: row.content_markdown || '',
@@ -5144,7 +5164,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
               </div>
               <div>
                 <label class="form-label" for="new-mod-yt">URL / ID YouTube Unlisted (Bukan .mp4):</label>
-                <input type="text" id="new-mod-yt" class="form-input" value="https://youtu.be/M7lc1UVf-VE" required />
+                <input type="text" id="new-mod-yt" class="form-input" value="" placeholder="https://youtu.be/... atau ID video YouTube (11 karakter)" required />
               </div>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
@@ -5220,18 +5240,12 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
 
     const safeYtId = extractSafeYouTubeId(rawYt);
     if (!safeYtId) {
-      showToast('URL atau ID Video YouTube tidak valid. Contoh: https://youtu.be/M7lc1UVf-VE');
+      showToast('URL atau ID Video YouTube tidak valid. Masukkan tautan YouTube atau ID video 11 karakter.');
       return;
     }
 
     const track = 'kelas_x';
     const chapterLabel = `Bab ${chapterOrder}`;
-    const defaultChapters = [
-      { time: '00:00', seconds: 0, title: 'Konsep Dasar & Pengantar Bab', summary: desc },
-      { time: '05:30', seconds: 330, title: 'Analisis Bukti Transaksi & Penjurnalan', summary: 'Langkah praktis pencatatan jurnal Debit dan Kredit.' },
-      { time: '12:15', seconds: 735, title: 'Pembahasan Contoh Soal Komprehensif', summary: 'Latihan soal persiapan ujian dan evaluasi.' }
-    ];
-
     const youtubeEmbedUrl = `https://www.youtube-nocookie.com/embed/${safeYtId}`;
 
     const { data: insertedRow, error } = await supabaseClient
@@ -5243,14 +5257,12 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
         track,
         track_label: chapterLabel,
         chapter_order: chapterOrder,
-        duration_minutes: 40,
         content_markdown: contentMarkdown,
         pdf_filename: pdf,
         pdf_url: pdf,
-        pdf_size_kb: 1540,
         youtube_video_id: safeYtId,
         youtube_url: youtubeEmbedUrl,
-        video_chapters: defaultChapters,
+        video_chapters: [],
         xp_reward: 20,
         is_published: true,
         created_by: state.currentUser.id
@@ -5271,16 +5283,14 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       chapter_order: Number(insertedRow.chapter_order) || chapterOrder,
       title: insertedRow.title,
       description: insertedRow.description,
-      duration_minutes: insertedRow.duration_minutes,
       content_markdown: insertedRow.content_markdown,
       pdf_filename: insertedRow.pdf_url,
       pdf_url: insertedRow.pdf_url,
-      pdf_size_kb: insertedRow.pdf_size_kb,
       youtube_video_id: safeYtId,
       youtube_url: youtubeEmbedUrl,
       video_title: insertedRow.title,
       xp_reward: insertedRow.xp_reward,
-      video_chapters: insertedRow.video_chapters || defaultChapters,
+      video_chapters: Array.isArray(insertedRow.video_chapters) ? insertedRow.video_chapters : [],
       pdf_content: null
     };
 

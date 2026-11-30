@@ -511,6 +511,188 @@ try {
     'Admin Tab 2 state rendering check failed'
   );
 
+  // 1f. Bagian B: Hapus chapter buatan/fallback, hapus URL video default, & jangan isi/tampilkan durasi/ukuran PDF karangan
+  check(
+    'Bagian B: app.js bebas chapter buatan (05:30/12:15), URL video default M7lc1UVf-VE, dan field durasi/ukuran PDF karangan',
+    !appSource.includes('defaultChapters') &&
+      !appSource.includes('05:30') &&
+      !appSource.includes('12:15') &&
+      !appSource.includes('M7lc1UVf-VE') &&
+      !appSource.includes('duration_minutes') &&
+      !appSource.includes('pdf_size_kb'),
+    'Fabricated chapter/video URL/duration/PDF size found in app.js'
+  );
+
+  // Uji renderMateriView & Admin Tab 3 untuk modul tanpa video_chapters (meski baris DB punya default 35 menit & 1420 KB)
+  let capturedInsertedModule = null;
+  const formInputs = new Map([
+    ['new-mod-order', { value: '1' }],
+    ['new-mod-topic-id', { value: 'bab-1' }],
+    ['new-mod-title', { value: 'Persamaan Dasar' }],
+    ['new-mod-desc', { value: 'Deskripsi Bab 1' }],
+    ['new-mod-markdown', { value: '## Ringkasan' }],
+    ['new-mod-pdf', { value: 'Bab1.pdf' }],
+    ['new-mod-yt', { value: 'https://youtu.be/dQw4w9WgXcQ' }],
+  ]);
+  const mockModuleClient = {
+    rpc: () => Promise.resolve({ data: null, error: null }),
+    auth: {
+      getSession: () =>
+        Promise.resolve({
+          data: { session: { user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', email: 'admin-b@example.invalid' } } },
+        }),
+    },
+    from: (table) => ({
+      select: () => {
+        if (table === 'users') {
+          return {
+            eq: () => ({
+              maybeSingle: () =>
+                Promise.resolve({
+                  data: {
+                    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                    email: 'admin-b@example.invalid',
+                    full_name: 'Admin B',
+                    role: 'admin',
+                    is_onboarded: true,
+                  },
+                  error: null,
+                }),
+            }),
+          };
+        }
+        if (table === 'user_module_progress') {
+          return { eq: () => Promise.resolve({ data: [], error: null }) };
+        }
+        if (table === 'learning_modules') {
+          return {
+            eq: () => ({
+              order: () =>
+                Promise.resolve({
+                  data: [
+                    {
+                      id: 'mod-b-empty-ch',
+                      topic_id: 'bab-1',
+                      track: 'kelas_x',
+                      track_label: 'Bab 1',
+                      chapter_order: 1,
+                      title: 'Bab 1: Tanpa Chapter',
+                      description: 'Deskripsi singkat',
+                      duration_minutes: 35,
+                      pdf_filename: 'Bab1.pdf',
+                      pdf_url: 'Bab1.pdf',
+                      pdf_size_kb: 1420,
+                      youtube_video_id: 'dQw4w9WgXcQ',
+                      youtube_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+                      video_chapters: [],
+                      xp_reward: 20,
+                      is_published: true,
+                    },
+                  ],
+                  error: null,
+                }),
+            }),
+          };
+        }
+        return Promise.resolve({ data: [], error: null });
+      },
+      insert: (payload) => {
+        capturedInsertedModule = payload;
+        return {
+          select: () => ({
+            single: () =>
+              Promise.resolve({
+                data: { id: 'mod-inserted-1', ...payload, duration_minutes: 35, pdf_size_kb: 1420 },
+                error: null,
+              }),
+          }),
+        };
+      },
+    }),
+  };
+
+  const modApp = loadAppHelpers({
+    pathname: '/materi',
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          email: 'admin-b@example.invalid',
+          full_name: 'Admin B',
+          role: 'admin',
+          is_onboarded: true,
+        },
+        currentView: 'materi',
+        studyModeTab: 'video',
+      }),
+    },
+    mockSupabaseClient: mockModuleClient,
+  });
+  const origGetEl = modApp.__sandbox.document.getElementById;
+  modApp.__sandbox.document.getElementById = (id) => formInputs.get(id) || origGetEl(id);
+  modApp.init();
+  await new Promise((r) => setTimeout(r, 15));
+  const materiNoChHtml = modApp.__mainEl.innerHTML;
+
+  modApp.setStudyModeTab('baca');
+  const materiBacaHtml = modApp.__mainEl.innerHTML;
+
+  modApp.navigate('admin');
+  modApp.setAdminTab('modules');
+  const adminModHtml = modApp.__mainEl.innerHTML;
+
+  modApp.openAddModuleModal();
+  const addModModalHtml = modApp.__modalEl.innerHTML;
+  await modApp.submitNewModuleForm({ preventDefault: () => {} });
+
+  // Uji panel chapter TAMPIL jika modul memang memiliki chapter asli
+  modApp.__sandbox.window.CLUB_AKL_DATA.learningModules = [
+    {
+      id: 'mod-b-with-ch',
+      topic_id: 'bab-2',
+      track: 'kelas_x',
+      track_label: 'Bab 2',
+      chapter_order: 2,
+      title: 'Bab 2: Dengan Chapter Asli',
+      description: 'Desc',
+      pdf_filename: 'Bab2.pdf',
+      youtube_video_id: 'dQw4w9WgXcQ',
+      video_chapters: [{ time: '01:20', seconds: 80, title: 'Saldo Normal', summary: 'Ringkasan asli' }],
+      xp_reward: 20,
+    },
+  ];
+  modApp.navigate('materi');
+  modApp.openModuleWorkspace('mod-b-with-ch', 'video');
+  const materiWithChHtml = modApp.__mainEl.innerHTML;
+
+  check(
+    'Bagian B: Panel chapter disembunyikan jika kosong, tampil jika ada chapter asli, dan default DB 35 Menit / 1420 KB tidak ditampilkan',
+    !materiNoChHtml.includes('Daftar Penanda Waktu Video') &&
+      !materiNoChHtml.includes('Chapter Aktif:') &&
+      !materiNoChHtml.includes('35 Menit') &&
+      !materiBacaHtml.includes('1.420 KB') &&
+      !materiBacaHtml.includes('1420 KB') &&
+      !materiBacaHtml.includes('1.240 KB') &&
+      !adminModHtml.includes('1420 KB') &&
+      !adminModHtml.includes('0 ts') &&
+      materiWithChHtml.includes('Daftar Penanda Waktu Video') &&
+      materiWithChHtml.includes('01:20') &&
+      materiWithChHtml.includes('Saldo Normal'),
+    'Part B chapter/duration/PDF size UI check failed'
+  );
+
+  check(
+    'Bagian B: Modal tambah bab tidak mengisi URL video default, dan submitNewModuleForm mengirim video_chapters=[] tanpa duration_minutes/pdf_size_kb',
+    addModModalHtml.includes('id="new-mod-yt" class="form-input" value=""') &&
+      !addModModalHtml.includes('M7lc1UVf-VE') &&
+      capturedInsertedModule !== null &&
+      Array.isArray(capturedInsertedModule.video_chapters) &&
+      capturedInsertedModule.video_chapters.length === 0 &&
+      !('duration_minutes' in capturedInsertedModule) &&
+      !('pdf_size_kb' in capturedInsertedModule),
+    `inserted=${JSON.stringify(capturedInsertedModule)}`
+  );
+
   const AppHelpers = loadAppHelpers();
 
   const parsedNoKey = AppHelpers.parseRawDocumentTextToQuestions(
