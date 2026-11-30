@@ -1168,8 +1168,8 @@ try {
   const withPdfAdminHtml = pdfApp.__mainEl.innerHTML;
 
   check(
-    'PDF Materi (dengan PDF asli): 3 tombol unduh tampil, downloadModulePdf membuka pdf_url asli (target=_blank, rel=noopener noreferrer) tanpa createObjectURL, dan Admin Tab 3 menampilkan link PDF',
-    downloadBtnCount === 3 &&
+    'PDF Materi (dengan PDF asli): 1 tombol unduh tampil di workspace, downloadModulePdf membuka pdf_url asli (target=_blank, rel=noopener noreferrer) tanpa createObjectURL, dan Admin Tab 3 menampilkan link PDF',
+    downloadBtnCount === 1 &&
       openedAnchors.length === 1 &&
       openedA?.href === realPdfUrl &&
       openedA?.target === '_blank' &&
@@ -1314,6 +1314,30 @@ try {
       !profilUiHtml.includes('Bab 2: Jurnal Umum') &&
       !profilUiHtml.includes('Reset Papan Peringkat'),
     'Beranda or Profil single-place check failed'
+  );
+
+  // Uji Bagian 2: Materi (1 tombol latihan & 1 tombol PDF per bab aktif) + Kuis (aturan XP/streak akurat & bahasa siswa, tanpa simulasi sinyal putus)
+  uiPart1App.__sandbox.window.CLUB_AKL_DATA.learningModules[0].pdf_url = 'https://cdn.example.org/modul/bab-1.pdf';
+  uiPart1App.navigate('materi');
+  const materiUiHtml = uiPart1App.__mainEl.innerHTML;
+  const practiceBtnCount = (materiUiHtml.match(/data-action="start-topic-practice"/g) || []).length;
+  const materiPdfBtnCount = (materiUiHtml.match(/data-action="download-module-pdf"/g) || []).length;
+
+  uiPart1App.navigate('kuis');
+  const kuisIdleHtml = uiPart1App.__mainEl.innerHTML;
+  check(
+    'UI Bersih (Bagian 2 — Materi & Kuis): tombol latihan & PDF tidak dobel di Materi, aturan XP/streak di Kuis cocok dengan submit_daily_quiz, dan simulasi sinyal putus dihapus',
+    practiceBtnCount === 1 &&
+      materiPdfBtnCount === 1 &&
+      !appSource.includes('toggleOfflineSimulation') &&
+      kuisIdleHtml.includes('data-wib-reset-countdown') &&
+      kuisIdleHtml.includes('Satu percobaan untuk tiap kuis harian') &&
+      kuisIdleHtml.includes('sebelum 00:00 WIB tetap boleh diselesaikan sesuai sisa waktunya') &&
+      kuisIdleHtml.includes('dikumpulkan saat aplikasi terbuka') &&
+      kuisIdleHtml.includes('minimal 60% benar (dibulatkan ke atas') &&
+      kuisIdleHtml.includes('bukan penilaian dari draf karena terlambat') &&
+      kuisIdleHtml.includes('semua soal paket terjawab (A–E)'),
+    `practiceBtns=${practiceBtnCount} pdfBtns=${materiPdfBtnCount}`
   );
 
   const parsedNoKey = AppHelpers.parseRawDocumentTextToQuestions(

@@ -39,7 +39,6 @@ const App = (() => {
       currentQuestionIdx: 0,
       answers: {}, // { 'q-daily-01': 'A', ... }
       lastSavedAt: null,
-      offlineSimulated: false,
       result: null // { score, correctCount, totalQuestions, durationUsedSec, xpBreakdown, totalXpEarned }
     },
     // Leaderboard Filter (BAB 3.4)
@@ -1253,21 +1252,20 @@ const App = (() => {
     if (modules.length === 0) {
       return `
         <div class="card" style="padding: 32px 24px; text-align: center; max-width: 720px; margin: 0 auto;">
-          <span class="badge badge-monochrome" style="margin-bottom: 10px;">MATERI INTI AKUNTANSI (BAB 1, BAB 2, DST.)</span>
-          <h1 style="font-size: 1.4rem; margin-bottom: 8px;">Belum Ada Bab Materi yang Dipublikasikan</h1>
+          <h1 style="font-size: 1.4rem; margin-bottom: 8px;">Belum Ada Bab Materi</h1>
           <p style="font-size: 0.9rem; color: var(--text-secondary); max-width: 520px; margin: 0 auto 20px;">
-            Materi disajikan langsung secara berurutan mulai dari <strong>Bab 1, Bab 2, dan seterusnya</strong> tanpa dipisah per kelas agar alur belajar fokus pada inti konsep akuntansi.
+            Materi disajikan berurutan mulai dari Bab 1, Bab 2, dan seterusnya.
           </p>
           ${
             isAdminUser
               ? `
             <button type="button" class="btn btn-primary btn-lg" onclick="App.openAddModuleModal()">
-              + Tambah Materi Bab 1 Sekarang
+              + Tambah Materi Bab 1
             </button>
           `
               : `
             <button type="button" class="btn btn-outline" onclick="App.navigate('kuis')">
-              Kerjakan Kuis Harian Sambil Menunggu Bab Baru →
+              Buka Kuis Harian →
             </button>
           `
           }
@@ -1291,12 +1289,12 @@ const App = (() => {
     const activeHasRealPdf = Boolean(getSafeModulePdfUrl(activeModule.pdf_url));
 
     return `
-      <!-- Header Ringkas Daftar Bab Materi Inti -->
+      <!-- Header Ringkas Daftar Bab Materi -->
       <div class="card" style="margin-bottom: 20px; padding: 16px 20px; background: var(--bg-subtle); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
         <div>
-          <div style="font-weight: 800; font-size: 0.94rem;">Daftar Materi Inti Terstruktur (Bab 1 – Bab ${modules.length})</div>
-          <div style="font-size: 0.8rem; color: var(--text-secondary);">
-            Pelajari konsep inti, tabel jurnal, dan video pembahasan secara berurutan dari Bab 1 dan seterusnya.
+          <h1 style="font-size: 1.15rem; margin-bottom: 2px;">Daftar Bab Materi (Bab 1 – Bab ${modules.length})</h1>
+          <div style="font-size: 0.82rem; color: var(--text-secondary);">
+            Pilih bab untuk membaca ringkasan, melihat tabel jurnal, atau menonton video pembahasan.
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -1305,14 +1303,12 @@ const App = (() => {
         </div>
       </div>
 
-      <!-- Daftar Kartu Bab (Bab 1, Bab 2, dst. — Tanpa Tab Pembagian Kelas) -->
+      <!-- Daftar Kartu Bab -->
       <div class="modules-grid" style="margin-bottom: 28px;">
         ${modules
           .map((mod) => {
             const isDone = state.completedModuleIds.includes(mod.id);
             const isSelected = mod.id === activeModule.id;
-            const modTopicId = mod.topic_id || mod.id;
-            const modHasRealPdf = Boolean(getSafeModulePdfUrl(mod.pdf_url));
             return `
               <article class="module-card ${isDone ? 'completed' : ''}" style="${isSelected ? 'border: 2px solid var(--text-primary);' : ''}">
                 <div>
@@ -1329,28 +1325,13 @@ const App = (() => {
                   </p>
                 </div>
 
-                <div style="display: flex; flex-direction: column; gap: 8px;">
-                  <div class="module-actions-grid">
-                    <button type="button" class="btn ${isSelected && currentTab === 'baca' ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="open-module-workspace" data-mod-id="${escapeHtml(mod.id)}" data-tab="baca">
-                      Baca Materi
-                    </button>
-                    <button type="button" class="btn ${isSelected && currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="open-module-workspace" data-mod-id="${escapeHtml(mod.id)}" data-tab="video">
-                      Video Pembahasan
-                    </button>
-                  </div>
-
-                  <div class="module-actions-grid">
-                    ${
-                      modHasRealPdf
-                        ? `<button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
-                      Buka / Unduh PDF
-                    </button>`
-                        : ''
-                    }
-                    <button type="button" class="btn btn-emerald btn-sm" ${!modHasRealPdf ? 'style="grid-column: 1 / -1;"' : ''} data-action="start-topic-practice" data-topic-id="${escapeHtml(modTopicId)}" data-topic-title="${escapeHtml(formatChapterTitle(mod))}" data-topic-track="${escapeHtml(mod.track || 'kelas_x')}">
-                      Latihan Bab Ini →
-                    </button>
-                  </div>
+                <div class="module-actions-grid">
+                  <button type="button" class="btn ${isSelected && currentTab === 'baca' ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="open-module-workspace" data-mod-id="${escapeHtml(mod.id)}" data-tab="baca">
+                    Baca Materi
+                  </button>
+                  <button type="button" class="btn ${isSelected && currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="open-module-workspace" data-mod-id="${escapeHtml(mod.id)}" data-tab="video">
+                    Video Pembahasan
+                  </button>
                 </div>
               </article>
             `;
@@ -1365,7 +1346,7 @@ const App = (() => {
             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
               <span class="badge badge-monochrome tabular-nums">BAB ${activeModule.chapter_order || 1}</span>
               <span class="badge ${isActiveCompleted ? 'badge-emerald' : 'badge-amber'}">
-                ${isActiveCompleted ? '✓ Selesai Dipelajari (+20 XP Tercatat)' : 'Sedang Dipelajari'}
+                ${isActiveCompleted ? `✓ Selesai (+${activeModule.xp_reward || 20} XP)` : 'Sedang Dipelajari'}
               </span>
             </div>
             <h2 style="font-size: 1.28rem;">${escapeHtml(formatChapterTitle(activeModule))}</h2>
@@ -1373,10 +1354,10 @@ const App = (() => {
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn ${currentTab === 'baca' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('baca')">
-              Baca Ringkasan &amp; Tabel Jurnal
+              Ringkasan &amp; Tabel Jurnal
             </button>
             <button type="button" class="btn ${currentTab === 'video' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="App.setStudyModeTab('video')">
-              Video Pembahasan (Hemat Kuota)
+              Video Pembahasan
             </button>
             ${
               activeHasRealPdf
@@ -1389,7 +1370,7 @@ const App = (() => {
         </div>
 
         <div class="study-workspace-grid">
-          <!-- Sisi Kiri: Tampilan Baca Utama Mobile-First ATAU Embed YouTube Privacy-Enhanced Lazy-Load -->
+          <!-- Sisi Kiri: Ringkasan Bacaan atau Video Pembahasan -->
           <div>
             ${
               currentTab === 'video'
@@ -1410,7 +1391,7 @@ const App = (() => {
                       `
                       : `
                         <div class="card" style="background: var(--bg-subtle);">
-                          <p style="font-size: 0.88rem; color: var(--text-secondary);">Video YouTube Unlisted belum disematkan untuk modul ini.</p>
+                          <p style="font-size: 0.88rem; color: var(--text-secondary);">Video pembahasan belum tersedia untuk bab ini.</p>
                         </div>
                       `
                   }
@@ -1431,17 +1412,17 @@ const App = (() => {
             }
           </div>
 
-          <!-- Sisi Kanan: Chapter Timestamps (hanya tampil jika ada) & Klaim Progres XP -->
+          <!-- Sisi Kanan: Penanda Waktu Video (jika ada) & Tandai Selesai -->
           <div style="display: flex; flex-direction: column; gap: 16px;">
             ${
               hasChapters
                 ? `
             <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
               <div style="font-weight: 800; font-size: 0.92rem; margin-bottom: 4px;">
-                Daftar Penanda Waktu Video (Chapter Timestamps)
+                Daftar Penanda Waktu Video
               </div>
               <p style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 12px;">
-                Ketuk bagian bab untuk membuka pemutar video tepat pada menit pembahasan konsep terkait:
+                Ketuk bagian bab untuk membuka video tepat pada menit pembahasan terkait:
               </p>
 
               <div class="chapter-list">
@@ -1464,32 +1445,32 @@ const App = (() => {
                 : ''
             }
 
-            <!-- Box Klaim +20 XP -->
+            <!-- Box Tandai Selesai (+20 XP) -->
             <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span style="font-weight: 800; font-size: 0.9rem;">Pelacakan Progres &amp; Reward XP</span>
+                <span style="font-weight: 800; font-size: 0.9rem;">Tandai Bab Selesai</span>
                 <span class="badge badge-amber tabular-nums">+${activeModule.xp_reward || 20} XP</span>
               </div>
               <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 12px;">
-                Setelah selesai mempelajari ringkasan tabel akuntansi di atas, tandai selesai untuk mengklaim progres ke server.
+                Setelah selesai mempelajari bab ini, tandai selesai untuk memperoleh +${activeModule.xp_reward || 20} XP (1 kali per bab).
               </p>
               <button type="button" class="btn ${isActiveCompleted ? 'btn-subtle' : 'btn-emerald'}" style="width: 100%;" data-action="claim-module" data-mod-id="${escapeHtml(activeModule.id)}">
-                ${isActiveCompleted ? '✓ Modul Sudah Ditandai Selesai (+20 XP Diklaim)' : 'Tandai Selesai Belajar & Klaim +20 XP'}
+                ${isActiveCompleted ? `✓ Bab Sudah Selesai (+${activeModule.xp_reward || 20} XP)` : `Tandai Selesai (+${activeModule.xp_reward || 20} XP)`}
               </button>
             </div>
           </div>
         </div>
 
-        <!-- Jembatan Langsung Materi -> Latihan Soal Topik Terkait (SKILL1 item 4) -->
+        <!-- Satu Tombol Latihan Soal untuk Bab Aktif -->
         <div class="topic-quiz-bridge-cta">
           <div>
-            <div style="font-weight: 800; font-size: 0.98rem;">Sudah Paham Konsep &amp; Pencatatan Jurnal Bab Ini?</div>
+            <div style="font-weight: 800; font-size: 0.98rem;">Uji Pemahaman Bab Ini</div>
             <div style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
-              Langsung uji pemahaman Anda dengan mengerjakan soal latihan yang difilter khusus untuk topik <strong>${escapeHtml(activeModule.title)}</strong>.
+              Kerjakan latihan soal khusus untuk <strong>${escapeHtml(formatChapterTitle(activeModule))}</strong>.
             </div>
           </div>
-          <button type="button" class="btn btn-primary btn-lg" data-action="start-topic-practice" data-topic-id="${escapeHtml(topicId)}" data-topic-title="${escapeHtml(activeModule.title)}" data-topic-track="${escapeHtml(activeModule.track || 'kelas_x')}">
-            Latihan Soal Topik Ini →
+          <button type="button" class="btn btn-primary btn-lg" data-action="start-topic-practice" data-topic-id="${escapeHtml(topicId)}" data-topic-title="${escapeHtml(formatChapterTitle(activeModule))}" data-topic-track="${escapeHtml(activeModule.track || 'kelas_x')}">
+            Latihan Soal Bab Ini →
           </button>
         </div>
       </section>
@@ -1499,7 +1480,6 @@ const App = (() => {
   function renderInAppPdfViewer(mod) {
     const pdf = mod.pdf_content && typeof mod.pdf_content === 'object' ? mod.pdf_content : null;
     const hasCustomMarkdown = Boolean(mod.content_markdown && String(mod.content_markdown).trim());
-    const hasRealPdf = Boolean(getSafeModulePdfUrl(mod.pdf_url));
     const hasStructuredSections = Boolean(pdf && Array.isArray(pdf.sections) && pdf.sections.length > 0);
     const hasStructuredLedger = Boolean(pdf && Array.isArray(pdf.ledger_headers) && Array.isArray(pdf.ledger_rows));
     const hasStructuredCaseStudy = Boolean(
@@ -1512,22 +1492,11 @@ const App = (() => {
 
     return `
       <div class="markdown-reader-sheet">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid var(--text-primary); padding-bottom: 14px; margin-bottom: 18px;">
-          <div>
-            <div style="font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; color: var(--accent-emerald);">
-              ${escapeHtml(pdf?.subtitle || mod.track_label || 'MODUL RINGKASAN MATERI AKUNTANSI')}
-            </div>
-            <h3 style="font-size: 1.15rem; margin-top: 3px;">${escapeHtml(mod.title)}</h3>
-            ${pdf?.competency ? `<div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">${escapeHtml(pdf.competency)}</div>` : ''}
-          </div>
-          ${
-            hasRealPdf
-              ? `<button type="button" class="btn btn-subtle btn-sm" data-action="download-module-pdf" data-mod-id="${escapeHtml(mod.id)}">
-            Buka / Unduh PDF
-          </button>`
-              : ''
-          }
-        </div>
+        ${
+          pdf?.competency
+            ? `<div style="font-size: 0.8rem; color: var(--text-secondary); padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color);">${escapeHtml(pdf.competency)}</div>`
+            : ''
+        }
 
         ${hasCustomMarkdown ? renderSafeAccountingMarkdown(mod.content_markdown) : ''}
 
@@ -1674,7 +1643,7 @@ const App = (() => {
       return;
     }
     if (state.completedModuleIds.includes(modId)) {
-      showToast('Modul ini sudah pernah Anda klaim (+20 XP bersifat idempoten 1x per modul).');
+      showToast('Bab ini sudah pernah kamu tandai selesai (+20 XP hanya diberikan 1 kali per bab).');
       return;
     }
 
@@ -1683,7 +1652,7 @@ const App = (() => {
         p_module_slug: modId
       });
       if (error || !data) {
-        showToast(error?.message ? `Klaim XP modul ditolak server: ${error.message}` : 'Gagal menyimpan klaim selesai modul ke server.');
+        showToast(error?.message ? `Gagal menandai bab selesai: ${error.message}` : 'Gagal menyimpan progres bab.');
         return;
       }
       if (!state.completedModuleIds.includes(modId)) {
@@ -1696,8 +1665,8 @@ const App = (() => {
       fetchLeaderboardFromSupabase();
       showToast(
         data.alreadyClaimed
-          ? 'Modul ini sudah tercatat selesai di server sebelumnya.'
-          : 'Modul Selesai! +20 XP diverifikasi & dicatat oleh server.'
+          ? 'Bab ini sudah tercatat selesai sebelumnya.'
+          : 'Bab selesai! +20 XP ditambahkan ke akunmu.'
       );
     } catch (e) {
       showToast('Koneksi gagal saat menyimpan progres modul.');
@@ -1832,8 +1801,8 @@ const App = (() => {
     const activeDurSec = Number(payload.package?.duration_seconds || window.CLUB_AKL_DATA.dailyQuizPackage?.duration_seconds || 900);
     showToast(
       payload.status === 'submitted'
-        ? 'Anda sudah menyelesaikan Kuis Harian hari ini (1x per hari WIB). Menampilkan pembahasan.'
-        : `Kuis Harian dimulai! Timer ${formatQuizDurationLabel(activeDurSec)} dikunci berdasarkan waktu server Asia/Jakarta (WIB).`
+        ? 'Kamu sudah menyelesaikan kuis harian ini. Menampilkan pembahasan.'
+        : `Kuis dimulai! Waktu pengerjaan ${formatQuizDurationLabel(activeDurSec)} berjalan terus.`
     );
   }
 
@@ -1884,7 +1853,6 @@ const App = (() => {
     if (
       supabaseClient &&
       state.quizSession.attemptId &&
-      !state.quizSession.offlineSimulated &&
       navigator.onLine !== false
     ) {
       callQuizServerEndpoint('POST', {
@@ -1896,7 +1864,7 @@ const App = (() => {
       })
         .then((res) => {
           if (res && res.__error && (res.error === 'QUIZ_EXPIRED' || res.status === 409)) {
-            showToast('Batas waktu penyimpanan draf berakhir di server. Mengumpulkan jawaban tersimpan...');
+            showToast('Waktu pengerjaan telah berakhir. Mengumpulkan jawaban terakhir yang tersimpan...');
             submitDailyQuiz(true);
           }
         })
@@ -1926,35 +1894,10 @@ const App = (() => {
     }
   }
 
-  function toggleOfflineSimulation() {
-    state.quizSession.offlineSimulated = !state.quizSession.offlineSimulated;
-    saveState();
-    renderAll();
-    if (
-      !state.quizSession.offlineSimulated &&
-      state.quizSession.status === 'in_progress' &&
-      state.quizSession.attemptId &&
-      (!state.quizSession.expiresAt || getSyncedNowMs() <= state.quizSession.expiresAt)
-    ) {
-      callQuizServerEndpoint('POST', {
-        body: {
-          action: 'draft',
-          attemptId: state.quizSession.attemptId,
-          answers: state.quizSession.answers
-        }
-      }).catch(() => {});
-    }
-    showToast(
-      state.quizSession.offlineSimulated
-        ? 'Simulasi Koneksi Terputus: Jawaban tetap tersimpan aman di perangkat lokal.'
-        : 'Koneksi Pulih: Jawaban lokal disinkronkan secara otomatis ke server.'
-    );
-  }
-
   async function submitDailyQuiz(isAutoSubmit = false) {
     if (state.quizSession.status !== 'in_progress' || state.quizSession.isSubmitting) return;
     if (!state.quizSession.attemptId) {
-      showToast('Sesi kuis belum memiliki ID percobaan server. Muat ulang status kuis terlebih dahulu.');
+      showToast('Sesi kuis belum siap. Muat ulang halaman kuis terlebih dahulu.');
       return;
     }
     if (quizTimerInterval) clearInterval(quizTimerInterval);
@@ -2026,16 +1969,16 @@ const App = (() => {
       : 'Streak tidak dihitung karena jawaban belum lengkap.';
 
     if (payload.alreadySubmitted) {
-      showToast('Kuis Harian hari ini sudah tercatat di server (idempoten 1x klaim XP per hari WIB).');
+      showToast('Kuis harian ini sudah pernah dikumpulkan sebelumnya.');
     } else if (payload.usedSavedDraft) {
       showToast(
-        `Masa tenggang 15 detik terlewati: server menilai draf tersimpan (${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions} terjawab). Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
+        `Waktu habis lebih dari 15 detik: jawaban terakhir yang tersimpan dinilai (${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions} terjawab). Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
       );
     } else {
       showToast(
         isAutoSubmit
-          ? `Waktu habis (Auto-Submit Server)! Terjawab ${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions}, Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
-          : `Jawaban dinilai di server! Terjawab ${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions}, Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
+          ? `Waktu habis! Terjawab ${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions}, Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
+          : `Jawaban terkumpul! Terjawab ${state.quizSession.result.answeredCount}/${state.quizSession.result.totalQuestions}, Skor: ${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP). ${streakNote}`
       );
     }
   }
@@ -2147,18 +2090,15 @@ const App = (() => {
       <div class="card" style="margin-bottom: 20px; border: 2px solid var(--text-primary);">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
           <div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-              <span class="badge badge-emerald">LATIHAN MANDIRI TERFILTER PER TOPIK</span>
-              <span class="badge badge-monochrome tabular-nums">ID Topik: ${escapeHtml(tp.topicId || '-')}</span>
-            </div>
+            <span class="badge badge-emerald" style="margin-bottom: 6px;">Latihan Soal Bab</span>
             <h1 style="font-size: 1.35rem;">${escapeHtml(tp.topicTitle)}</h1>
             <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
-              Jembatan latihan konsep ke praktik penjurnalan. Soal diambil dari server tanpa membocorkan kunci jawaban sebelum dikumpulkan.
+              Latihan mandiri untuk bab ini. Kunci jawaban dan pembahasan terbuka setelah jawaban diperiksa.
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">← Kembali ke Materi</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.exitTopicPracticeMode()">Buka Kuis Harian 00:00 WIB →</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.exitTopicPracticeMode()">Buka Kuis Harian →</button>
           </div>
         </div>
 
@@ -2167,9 +2107,9 @@ const App = (() => {
             ? `
           <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color); display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
             <span class="badge badge-emerald tabular-nums" style="font-size: 0.86rem; padding: 6px 12px;">
-              Skor Latihan Topik: ${tp.result.score}/100 (${tp.result.correctCount}/${tp.result.totalQuestions} Benar)
+              Skor Latihan: ${tp.result.score}/100 (${tp.result.correctCount}/${tp.result.totalQuestions} Benar)
             </span>
-            <span style="font-size: 0.82rem; color: var(--text-secondary);">Pelajari pembahasan langkah demi langkah di bawah ini, lalu lanjutkan ke Kuis Harian resmi!</span>
+            <span style="font-size: 0.82rem; color: var(--text-secondary);">Pelajari pembahasan di bawah ini, lalu coba Kuis Harian.</span>
           </div>
         `
             : ''
@@ -2180,12 +2120,11 @@ const App = (() => {
         tp.questions.length === 0
           ? `
         <div class="card" style="padding: 28px; text-align: center;">
-          <span class="badge badge-monochrome" style="margin-bottom: 8px;">BANK SOAL LATIHAN BAB TERPISAH</span>
-          <h2 style="font-size: 1.12rem; margin-bottom: 6px;">Belum Ada Soal Latihan untuk Topik Ini</h2>
-          <p style="font-size: 0.86rem; color: var(--text-secondary); max-width: 540px; margin: 0 auto 16px;">
-            Soal latihan bab diambil dari bank soal khusus latihan (<code>practice_questions</code>) yang terpisah dari soal Kuis Harian agar integritas kompetisi tetap terjaga.
+          <h2 style="font-size: 1.12rem; margin-bottom: 6px;">Belum Ada Soal Latihan untuk Bab Ini</h2>
+          <p style="font-size: 0.86rem; color: var(--text-secondary); max-width: 520px; margin: 0 auto 16px;">
+            Soal latihan khusus untuk bab ini belum tersedia. Kamu bisa mengulas materi bab atau mengerjakan Kuis Harian.
           </p>
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">← Kembali ke Materi Bab</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">← Kembali ke Materi</button>
         </div>
       `
           : ''
@@ -2305,57 +2244,57 @@ const App = (() => {
       const isMentor = state.currentUser && state.currentUser.role === 'admin';
       const qCountLabel = Number(pkg.question_count ?? (questions.length > 0 ? questions.length : 0));
       const durSec = Number(pkg.duration_seconds || 900);
-      const durMin = Math.max(1, Math.round(durSec / 60));
+      const minSpeedCorrect = Math.ceil((qCountLabel || 10) * 0.6);
       return `
-        <div class="card" style="max-width: 840px; margin: 0 auto; border: 2px solid var(--text-primary); padding: 30px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;">
-            <span class="badge badge-emerald">KUIS HARIAN AKUNTANSI</span>
-            <span class="badge badge-monochrome tabular-nums">ID Paket: ${escapeHtml(pkg.package_code)}</span>
+        <div class="card" style="max-width: 840px; margin: 0 auto; border: 2px solid var(--text-primary); padding: 28px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
+            <span class="badge badge-emerald">Kuis Harian</span>
+            <span class="quiz-reset-chip tabular-nums" data-wib-reset-countdown>${formatWibResetCountdown()}</span>
           </div>
 
-          <h1 style="font-size: 1.6rem; margin-bottom: 10px;">${escapeHtml(pkg.title)}</h1>
-          <p style="font-size: 0.94rem; color: var(--text-secondary); margin-bottom: 22px;">
-            Seluruh siswa Akuntansi SMK PL Tarcisius mengerjakan paket soal yang sama hari ini untuk menjamin keadilan kompetisi <strong>Leaderboard</strong>. Daftar soal baru dikirim server setelah sesi dimulai, sedangkan kunci jawaban &amp; pembahasan jurnal hanya dibuka setelah pengumpulan resmi.
+          <h1 style="font-size: 1.5rem; margin-bottom: 8px;">${escapeHtml(pkg.title)}</h1>
+          <p style="font-size: 0.92rem; color: var(--text-secondary); margin-bottom: 20px;">
+            Semua siswa mengerjakan paket soal yang sama untuk hari ini. Soal muncul setelah kuis dimulai, dan pembahasan terbuka setelah jawaban dikumpulkan.
           </p>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 22px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 20px;">
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.75rem; color: var(--text-secondary);">Jumlah &amp; Format Soal</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">${qCountLabel} Pilihan Ganda (A–E)</div>
+              <div style="font-size: 0.75rem; color: var(--text-secondary);">Jumlah Soal</div>
+              <div class="tabular-nums" style="font-size: 1.1rem; font-weight: 800; margin-top: 2px;">${qCountLabel} Pilihan Ganda (A–E)</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.75rem; color: var(--text-secondary);">Strict Server Timer</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">${formatQuizDurationLabel(durSec)} (${durSec} Detik)</div>
+              <div style="font-size: 0.75rem; color: var(--text-secondary);">Durasi Pengerjaan</div>
+              <div class="tabular-nums" style="font-size: 1.1rem; font-weight: 800; margin-top: 2px;">${formatQuizDurationLabel(durSec)}</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.75rem; color: var(--text-secondary);">Batas Percobaan</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">1x Attempt Resmi / Hari</div>
+              <div style="font-size: 0.75rem; color: var(--text-secondary);">Kesempatan</div>
+              <div style="font-size: 1.05rem; font-weight: 800; margin-top: 2px;">Satu percobaan / kuis harian</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.75rem; color: var(--text-secondary);">Potensi Reward Maksimal</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; color: var(--accent-amber); margin-top: 2px;">+325 XP &amp; +1 Streak (Jika Lengkap)</div>
+              <div style="font-size: 0.75rem; color: var(--text-secondary);">Hadiah Maksimal</div>
+              <div class="tabular-nums" style="font-size: 1.1rem; font-weight: 800; color: var(--accent-amber); margin-top: 2px;">+325 XP &amp; +1 Streak</div>
             </div>
           </div>
 
-          <div style="background: var(--bg-subtle); border-left: 4px solid var(--accent-emerald); padding: 14px 16px; border-radius: 8px; font-size: 0.84rem; margin-bottom: 24px;">
-            <strong>Aturan XP, Streak &amp; Mitigasi Keamanan:</strong>
-            <ul style="margin-top: 6px; padding-left: 18px; color: var(--text-secondary);">
-              <li>Timer dihitung dari timestamp server <code>expires_at</code> — me-refresh browser tidak akan me-reset waktu.</li>
-              <li><strong>XP</strong> diberikan bila minimal 1 soal paket memiliki jawaban valid (A–E); tanpa jawaban valid XP = 0.</li>
-              <li><strong>Daily Streak (+1)</strong> hanya dihitung bila <strong>SEMUA soal paket</strong> terjawab valid (A–E), tidak harus benar semua.</li>
-              <li>Kunci jawaban (<code>correct_option</code>) &amp; pembahasan jurnal dilindungi di server hingga sesi berstatus <code>submitted</code>.</li>
+          <div style="background: var(--bg-subtle); border-left: 4px solid var(--accent-emerald); padding: 14px 16px; border-radius: 8px; font-size: 0.85rem; margin-bottom: 22px;">
+            <strong>Aturan Kuis, XP &amp; Streak:</strong>
+            <ul style="margin-top: 8px; padding-left: 18px; color: var(--text-secondary); line-height: 1.6;">
+              <li><strong>Satu percobaan untuk tiap kuis harian.</strong> Paket berganti setiap pukul 00:00 WIB; sesi yang dimulai sebelum 00:00 WIB tetap boleh diselesaikan sesuai sisa waktunya.</li>
+              <li><strong>Waktu terus berjalan</strong> setelah dimulai (memuat ulang halaman tidak mengulang waktu). Jika waktu habis, jawaban dikumpulkan saat aplikasi terbuka (bila terlambat lebih dari 15 detik, sistem menilai draf terakhir yang tersimpan).</li>
+              <li><strong>XP (minimal 1 soal terjawab A–E; jika semua kosong = 0 XP):</strong> +100 XP dasar, +15 XP tiap jawaban benar, +50 XP bonus nilai sempurna (benar semua), dan +25 XP bonus kecepatan jika selesai kurang dari separuh durasi dengan minimal 60% benar (dibulatkan ke atas, min. ${minSpeedCorrect}/${qCountLabel || 10} benar) serta bukan penilaian dari draf karena terlambat.</li>
+              <li><strong>Streak (+1):</strong> hanya bertambah jika <strong>semua soal paket terjawab (A–E)</strong>, tidak harus benar semua. Jika belum lengkap, streak tidak berubah.</li>
             </ul>
           </div>
 
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline" onclick="App.navigate('materi')">
-              ← Pelajari Modul Dulu
+              ← Baca Materi Dulu
             </button>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
               ${
                 isMentor
-                  ? `<button type="button" class="btn btn-amber btn-lg" onclick="App.startDailyQuiz(true)">Mulai Mode Preview (Admin)</button>`
-                  : `<button type="button" class="btn btn-primary btn-lg" onclick="App.startDailyQuiz(false)">Mulai Kuis Harian Sekarang (${formatQuizTimerClock(durSec)})</button>`
+                  ? `<button type="button" class="btn btn-amber btn-lg" onclick="App.startDailyQuiz(true)">Mulai Pratinjau (Admin)</button>`
+                  : `<button type="button" class="btn btn-primary btn-lg" onclick="App.startDailyQuiz(false)">Mulai Kuis (${formatQuizTimerClock(durSec)})</button>`
               }
             </div>
           </div>
@@ -2363,7 +2302,7 @@ const App = (() => {
       `;
     }
 
-    // 2. Layar Pengerjaan Kuis Aktif (FR-QUIZ-01, 03, 04)
+    // 2. Layar Pengerjaan Kuis Aktif
     if (state.quizSession.status === 'in_progress') {
       if (!questions.length) {
         fetchDailyQuizStateFromServer(false);
@@ -2376,17 +2315,18 @@ const App = (() => {
       const remSec = Math.max(0, Math.floor(((state.quizSession.expiresAt || getSyncedNowMs()) - getSyncedNowMs()) / 1000));
       const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
       const ss = String(remSec % 60).padStart(2, '0');
+      const isOfflineNow = navigator.onLine === false;
 
       return `
-        <!-- Sticky Server Countdown Timer Banner (FR-QUIZ-03) -->
+        <!-- Banner Sisa Waktu -->
         <div id="quiz-timer-banner-box" class="quiz-timer-banner ${remSec <= 60 ? 'critical' : ''}">
           <div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span class="badge ${state.quizSession.offlineSimulated ? 'badge-danger' : 'badge-emerald'}">
-                ${state.quizSession.offlineSimulated ? 'OFFLINE AUTO-SAVE LOCALSTORAGE' : 'AUTO-SAVE SERVER & LOKAL AKTIF'}
+              <span class="badge ${isOfflineNow ? 'badge-danger' : 'badge-emerald'}">
+                ${isOfflineNow ? 'Mode offline — tersimpan di perangkat' : 'Jawaban tersimpan otomatis'}
               </span>
               <span style="font-size: 0.78rem; color: var(--text-secondary);" class="tabular-nums quiz-saved-at">
-                Tersimpan terakhir: ${state.quizSession.lastSavedAt || 'Baru saja'}
+                Tersimpan: ${state.quizSession.lastSavedAt || 'Baru saja'}
               </span>
             </div>
             <div style="font-weight: 800; font-size: 0.95rem; margin-top: 3px;">
@@ -2396,8 +2336,8 @@ const App = (() => {
 
           <div class="quiz-timer-right" style="display: flex; align-items: center; gap: 12px;">
             <div class="quiz-timer-label" style="text-align: right;">
-              <div style="font-size: 0.7rem; text-transform: uppercase; font-weight: 700; color: var(--text-secondary);">Sisa Waktu Server</div>
-              <div style="font-size: 0.72rem; color: var(--text-secondary);">Auto-Submit pada 00:00</div>
+              <div style="font-size: 0.7rem; text-transform: uppercase; font-weight: 700; color: var(--text-secondary);">Sisa Waktu</div>
+              <div style="font-size: 0.72rem; color: var(--text-secondary);">Dikumpulkan saat aplikasi terbuka bila habis</div>
             </div>
             <div id="quiz-live-timer-digits" class="timer-clock-box tabular-nums">${mm}:${ss}</div>
           </div>
@@ -2411,7 +2351,6 @@ const App = (() => {
                 <span class="badge badge-monochrome tabular-nums">SOAL NO. ${q.number}</span>
                 <span class="badge badge-emerald">${escapeHtml(q.topic_tag)}</span>
               </div>
-              <span style="font-size: 0.76rem; color: var(--text-secondary);">Kunci &amp; Pembahasan dikunci di server</span>
             </div>
 
             <div style="font-size: 1.02rem; font-weight: 500; line-height: 1.65; margin-bottom: 14px;">
@@ -2506,24 +2445,15 @@ const App = (() => {
                 .join('')}
             </div>
 
-            <button type="button" class="btn btn-emerald" style="width: 100%; margin-bottom: 12px;" onclick="App.confirmSubmitQuizModal()">
+            <button type="button" class="btn btn-emerald" style="width: 100%;" onclick="App.confirmSubmitQuizModal()">
               Kumpulkan Jawaban (${answeredCount}/${questions.length})
             </button>
-
-            <div class="quiz-panel-extra" style="border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 4px;">
-              <div style="font-size: 0.75rem; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px;">
-                Uji Resiliensi Sinyal:
-              </div>
-              <button type="button" class="btn btn-subtle btn-sm" style="width: 100%;" onclick="App.toggleOfflineSimulation()">
-                ${state.quizSession.offlineSimulated ? 'Pulihkan Sinyal Seluler' : 'Simulasikan Sinyal HP Putus'}
-              </button>
-            </div>
           </div>
         </div>
       `;
     }
 
-    // 3. Layar Hasil Skor, Breakdown XP & Pembahasan Jurnal Langkah demi Langkah (FR-QUIZ-05)
+    // 3. Layar Hasil Skor, Rincian XP & Pembahasan
     if (!questions.length || !state.quizSession.result) {
       fetchDailyQuizStateFromServer(false);
       return `<div class="card" style="padding: 28px;"><div class="skeleton-line" style="width: 60%; height: 24px;"></div></div>`;
@@ -2539,21 +2469,19 @@ const App = (() => {
     const secsUsed = res.durationUsedSec % 60;
 
     return `
-      <!-- Kartu Ringkasan Skor Akhir & Breakdown XP (FR-QUIZ-05 & BAB 3.4) -->
+      <!-- Kartu Ringkasan Skor Akhir & Rincian XP -->
       <div class="card" style="margin-bottom: 22px; border: 2px solid var(--accent-emerald);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color);">
           <div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-              <span class="badge badge-emerald">✓ ATTEMPT RESMI HARI INI TERKUNCI (1x / HARI)</span>
-              <span class="badge badge-monochrome tabular-nums">Terjawab: ${answeredTotal}/${res.totalQuestions} Soal</span>
+              <span class="badge badge-emerald">Kuis Selesai</span>
               <span class="badge ${isStreakEligible ? 'badge-emerald' : 'badge-amber'}">
-                ${isStreakEligible ? '✓ Streak Dihitung (+1)' : '⚠ Streak Tidak Dihitung (Belum Lengkap)'}
+                ${isStreakEligible ? 'Streak +1 Dihitung' : 'Streak Tidak Dihitung (Belum Lengkap)'}
               </span>
-              <span class="badge badge-monochrome tabular-nums">Waktu Selesai: ${minsUsed}m ${secsUsed}d</span>
             </div>
-            <h1 style="font-size: 1.55rem;">Hasil &amp; Pembahasan Kuis Harian Club AKL</h1>
-            <p style="font-size: 0.88rem; color: var(--text-secondary);">
-              Pelajari alur pembahasan langkah demi langkah dan pencatatan Jurnal Debit/Kredit di bawah ini.
+            <h1 style="font-size: 1.48rem;">Hasil &amp; Pembahasan Kuis Harian</h1>
+            <p class="tabular-nums" style="font-size: 0.86rem; color: var(--text-secondary);">
+              Terjawab ${answeredTotal}/${res.totalQuestions} soal • Waktu ${minsUsed}m ${secsUsed}d
             </p>
           </div>
 
@@ -2574,10 +2502,10 @@ const App = (() => {
           </div>
         </div>
 
-        <!-- Rincian Perolehan XP (PRD BAB 3.4) -->
+        <!-- Rincian Perolehan XP -->
         <div class="xp-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 16px;">
           <div style="background: var(--bg-subtle); padding: 10px 14px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center;">
-            <span style="font-size: 0.8rem;">Base XP (Selesai Kuis)</span>
+            <span style="font-size: 0.8rem;">Dasar Selesai (min. 1 terjawab)</span>
             <strong class="tabular-nums" style="color: var(--accent-emerald);">+${res.xpBreakdown.baseXp} XP</strong>
           </div>
           <div style="background: var(--bg-subtle); padding: 10px 14px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center;">
@@ -2589,7 +2517,7 @@ const App = (() => {
             <strong class="tabular-nums" style="color: var(--accent-amber);">+${res.xpBreakdown.perfectBonusXp} XP</strong>
           </div>
           <div style="background: var(--bg-subtle); padding: 10px 14px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center;">
-            <span style="font-size: 0.8rem;">Bonus Kecepatan (&lt;50% Durasi)</span>
+            <span style="font-size: 0.8rem;">Bonus Kecepatan (&lt;50% waktu, benar ≥60% &amp; tepat waktu)</span>
             <strong class="tabular-nums" style="color: var(--accent-amber);">+${res.xpBreakdown.speedBonusXp} XP</strong>
           </div>
         </div>
@@ -2739,12 +2667,15 @@ const App = (() => {
           </div>
 
           <button type="button" class="btn btn-emerald" style="width: 100%; margin-bottom: 10px;" onclick="App.navigate('peringkat')">
-            Lihat Posisi di Leaderboard →
+            Lihat Papan Peringkat →
           </button>
 
           <div class="quiz-panel-extra" style="border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 6px;">
-            <div style="font-size: 0.74rem; color: var(--text-secondary);">
-              Percobaan kuis harian dikunci <strong>1x per hari kalender WIB (Asia/Jakarta)</strong> di database server. Paket soal berikutnya terbuka otomatis pukul <strong>00:00 WIB</strong>.
+            <div style="font-size: 0.76rem; color: var(--text-secondary);">
+              Satu percobaan untuk tiap kuis harian. Paket berikutnya tersedia pukul <strong>00:00 WIB</strong>.
+            </div>
+            <div class="quiz-reset-chip tabular-nums" style="margin-top: 6px;" data-wib-reset-countdown>
+              ${formatWibResetCountdown()}
             </div>
           </div>
         </div>
@@ -4949,7 +4880,7 @@ const App = (() => {
               : ''
           }
           <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 16px;">
-            Sesuai aturan <strong>Single Official Attempt (FR-QUIZ-04)</strong>, jawaban resmi hanya dapat dikirim 1 kali per hari WIB.
+            Satu percobaan untuk tiap kuis harian. Setelah dikumpulkan, jawaban tidak dapat diubah lagi.
           </p>
           <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline" onclick="App.closeModal()">Periksa Kembali</button>
@@ -5333,7 +5264,6 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     startDailyQuiz,
     selectQuizOption,
     jumpToQuizQuestion,
-    toggleOfflineSimulation,
     submitDailyQuiz,
     confirmSubmitQuizModal,
     setLeaderboardFilter,
