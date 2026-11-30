@@ -196,43 +196,8 @@ img {
 }
 
 /* ============================================================================
-   TOP ROLE & DEMO BAR + HEADER
+   SWITCH CONTROLS & APP SHELL LAYOUT
    ============================================================================ */
-.demo-rbac-bar {
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-color);
-  padding: 6px 16px;
-  font-size: 0.78rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  z-index: 60;
-  position: relative;
-}
-
-.demo-rbac-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.rbac-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 .role-switch-group {
   display: inline-flex;
   background: var(--bg-subtle);
@@ -262,39 +227,42 @@ img {
   box-shadow: var(--shadow-xs);
 }
 
-.wib-clock-pill {
+.admin-login-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 2px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.admin-login-link:hover {
+  color: var(--text-primary);
+}
+
+.quiz-reset-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--text-secondary);
-  background: var(--bg-subtle);
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-color);
 }
 
-.wib-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent-emerald);
-  display: inline-block;
-  animation: pulseDot 2s infinite;
+.danger-zone-box {
+  margin-top: 22px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-danger-border);
+  background: var(--accent-danger-bg);
 }
 
-@keyframes pulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.88); }
-}
-
-/* ============================================================================
-   APP SHELL LAYOUT (Desktop Sidebar >= 1024px & Mobile Bottom Nav < 768px)
-   ============================================================================ */
 .app-layout {
   display: flex;
-  min-height: calc(100vh - 37px);
+  min-height: 100vh;
 }
 
 /* Left Sidebar (Desktop >= 1024px per PRD BAB 4.2) */
@@ -409,24 +377,7 @@ img {
   gap: 10px;
 }
 
-.free-access-card {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
-  font-size: 0.76rem;
-}
-
-.free-access-card strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent-emerald);
-  font-size: 0.78rem;
-  margin-bottom: 2px;
-}
-
-/* Auth Gate (Guest / Unauthenticated State — Task 1 P0) */
+/* Auth Gate (Guest / Unauthenticated State) */
 body.is-guest .desktop-sidebar,
 body.is-guest .mobile-bottom-nav,
 body.is-guest #header-streak-pill,
@@ -494,16 +445,6 @@ body.is-guest .page-container {
 .header-context-title h2 {
   font-size: 1.1rem;
   font-weight: 800;
-}
-
-.header-free-pill {
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--accent-emerald-bg);
-  color: var(--accent-emerald);
-  border: 1px solid var(--accent-emerald-border);
 }
 
 .header-actions {
@@ -953,49 +894,8 @@ body.is-guest .page-container {
 }
 
 /* ============================================================================
-   MODUL MATERI BELAJAR (4 JALUR KURIKULUM + IN-APP PDF + YOUTUBE CHAPTERS)
+   MODUL MATERI BELAJAR
    ============================================================================ */
-.track-tabs-bar {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 6px;
-  margin-bottom: 22px;
-}
-
-.track-tab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 46px;
-  padding: 10px 18px;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  font-weight: 700;
-  font-size: 0.88rem;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.track-tab-btn:hover {
-  border-color: var(--text-primary);
-  color: var(--text-primary);
-}
-
-.track-tab-btn.active {
-  background: var(--ink-btn-bg);
-  color: var(--ink-btn-text);
-  border-color: var(--ink-btn-bg);
-}
-
-.track-tab-btn.lomba-tab.active {
-  background: var(--accent-amber);
-  color: #FFFFFF;
-  border-color: var(--accent-amber);
-}
-
 .modules-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
@@ -1041,16 +941,6 @@ body.is-guest .page-container {
   min-width: 0;
 }
 
-.video-player-frame {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  background: #000000;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  position: relative;
-}
-
 .chapter-list {
   display: flex;
   flex-direction: column;
@@ -1087,19 +977,8 @@ body.is-guest .page-container {
   flex-shrink: 0;
 }
 
-/* In-App Accounting PDF Document Viewer */
-.pdf-reader-sheet {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  padding: 28px;
-  max-height: 640px;
-  overflow-y: auto;
-  box-shadow: inset 0 2px 6px rgba(0,0,0,0.03);
-}
-
 /* ============================================================================
-   ACCOUNTING TABLES, ADAPTIVE VIDEO & MOBILE-FIRST MARKDOWN (TASK 4 P1)
+   ACCOUNTING TABLES, ADAPTIVE VIDEO & MOBILE-FIRST MARKDOWN
    ============================================================================ */
 .overflow-x-auto {
   overflow-x: auto;
@@ -1827,45 +1706,6 @@ html, body {
     line-height: 1.6;
   }
 
-  /* ---------- Status bar atas (ringkas, satu baris) ---------- */
-  .demo-rbac-bar {
-    padding: 6px 12px;
-    flex-wrap: nowrap;
-    gap: 8px;
-    font-size: 0.72rem;
-  }
-
-  .demo-rbac-left {
-    min-width: 0;
-    flex: 1;
-    flex-wrap: nowrap;
-  }
-
-  .rbac-program-label {
-    display: none;
-  }
-
-  .rbac-tag {
-    display: block;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.66rem;
-    letter-spacing: 0.02em;
-  }
-
-  .rbac-right {
-    flex-wrap: nowrap !important;
-    flex-shrink: 0;
-  }
-
-  .wib-clock-pill {
-    font-size: 0.68rem;
-    padding: 2px 8px;
-    white-space: nowrap;
-  }
-
   /* ---------- Header utama ---------- */
   .top-header {
     height: var(--topbar-height);
@@ -2056,25 +1896,6 @@ html, body {
   }
 
   /* ---------- Materi ---------- */
-  .track-tabs-bar {
-    margin: 0 -12px 16px;
-    padding: 0 12px 6px;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    scroll-snap-type: x proximity;
-  }
-
-  .track-tabs-bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .track-tab-btn {
-    min-height: 42px;
-    padding: 8px 14px;
-    font-size: 0.82rem;
-    scroll-snap-align: start;
-  }
-
   .module-card {
     padding: 16px;
   }
@@ -2084,14 +1905,6 @@ html, body {
     padding: 8px 8px;
   }
 
-  .video-player-frame {
-    aspect-ratio: auto !important;
-    min-height: 220px;
-    padding: 16px !important;
-    gap: 10px;
-  }
-
-  .pdf-reader-sheet,
   .markdown-reader-sheet {
     padding: 16px;
     max-height: none;
@@ -2409,11 +2222,6 @@ html, body {
 /* HP layar kecil (< 480px) */
 @media (max-width: 479px) {
   .mobile-brand-text {
-    display: none;
-  }
-
-  .wib-sep,
-  .wib-reset {
     display: none;
   }
 

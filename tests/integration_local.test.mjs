@@ -136,9 +136,13 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
   const mainEl = makeEl('app-main-content');
   const modalEl = makeEl('modal-root');
   const toastEl = makeEl('toast-stack');
+  const headerUserEl = makeEl('header-user-slot');
+  const headerTitleEl = makeEl('header-page-title');
   elements.set('app-main-content', mainEl);
   elements.set('modal-root', modalEl);
   elements.set('toast-stack', toastEl);
+  elements.set('header-user-slot', headerUserEl);
+  elements.set('header-page-title', headerTitleEl);
 
   const TrackedURL = class extends URL {};
   TrackedURL.createObjectURL = () => {
@@ -232,6 +236,8 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
   app.__mainEl = mainEl;
   app.__modalEl = modalEl;
   app.__toastEl = toastEl;
+  app.__headerUserEl = headerUserEl;
+  app.__headerTitleEl = headerTitleEl;
   app.__docListeners = docListeners;
   app.__createdElements = createdElements;
   app.__getCreateObjectUrlCalls = () => createObjectUrlCalls;
@@ -1223,6 +1229,91 @@ try {
       validPdfPayload?.pdf_filename === 'bab-3-penyesuaian.pdf' &&
       !pdfFormAttrs.has('aria-invalid'),
     `rejected=${rejectedPlainFilename} empty=${JSON.stringify(emptyPdfPayload)} valid=${JSON.stringify(validPdfPayload)}`
+  );
+
+  // 1i. UI Bersih Konten (Bagian 1): Shell, Tamu, Beranda, Profil, & hapus renderBlueprintArchitectureView / kode mati / diagram
+  const readmeSource = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+  check(
+    'UI Bersih (Bagian 1): Bar status atas (.demo-rbac-bar), renderBlueprintArchitectureView, fungsi mati, dan 2 gambar diagram sudah dihapus',
+    !indexHtmlSource.includes('demo-rbac-bar') &&
+      !indexHtmlSource.includes('active-role-indicator') &&
+      !appSource.includes('renderBlueprintArchitectureView') &&
+      !appSource.includes('renderRbacTopBar') &&
+      !appSource.includes('renderChapterProgressCard') &&
+      !appSource.includes('openProfileModal') &&
+      !appSource.includes('openAdminAccessPromptModal') &&
+      !appSource.includes('resetDailyQuizDemo') &&
+      !appSource.includes('loadSampleParserBatch') &&
+      !fs.existsSync(path.join(REPO_ROOT, 'assets', 'diagram-parser-quiz.png')) &&
+      !fs.existsSync(path.join(REPO_ROOT, 'assets', 'diagram-architecture.png')) &&
+      !readmeSource.includes('diagram-parser-quiz.png') &&
+      !readmeSource.includes('diagram-architecture.png'),
+    'Legacy topbar, blueprint view, dead function, or diagram asset still present'
+  );
+
+  // Uji Halaman Tamu (1 tombol login utama + tautan kecil admin, 0 tombol login ganda di header)
+  const guestApp = loadAppHelpers();
+  guestApp.init();
+  const guestHtml = guestApp.__mainEl.innerHTML;
+  const guestGoogleBtns = (guestHtml.match(/google-oauth-btn/g) || []).length;
+  check(
+    'UI Bersih (Halaman Tamu): hanya 1 tombol login utama Google, tautan kecil admin, dan 0 tombol login ganda di header atas',
+    guestGoogleBtns === 1 &&
+      guestHtml.includes('admin-login-link') &&
+      guestHtml.includes('Masuk sebagai Pengajar / Admin') &&
+      !guestHtml.includes('Jalur Login Khusus Admin') &&
+      guestApp.__headerUserEl.innerHTML.trim() === '',
+    `googleBtns=${guestGoogleBtns} headerSlot=${guestApp.__headerUserEl.innerHTML}`
+  );
+
+  // Uji Beranda & Profil: Beranda punya Kuis + reset countdown + Streak + 1 kartu "Lanjutkan Bab Berikutnya" (tanpa daftar semua bab); Profil hanya data akun & Keluar (tanpa daftar bab & tanpa Reset Papan Peringkat)
+  const uiPart1App = loadAppHelpers({
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: {
+          id: '33333333-3333-4333-8333-333333333333',
+          email: 'siswa-ui1@example.invalid',
+          full_name: 'Siswa UI Satu',
+          role: 'student',
+          grade: 'XI',
+          nis: '250111',
+          is_onboarded: true,
+          total_xp: 240,
+          current_streak: 2,
+          streak_freezes: 0,
+        },
+        currentView: 'beranda',
+        completedModuleIds: ['mod-ui-1'],
+      }),
+    },
+  });
+  uiPart1App.__sandbox.window.CLUB_AKL_DATA.learningModules = [
+    { id: 'mod-ui-1', topic_id: 'bab-1', chapter_order: 1, title: 'Bab 1: Dasar Akuntansi', description: 'Desk 1', youtube_video_id: 'dQw4w9WgXcQ', video_chapters: [] },
+    { id: 'mod-ui-2', topic_id: 'bab-2', chapter_order: 2, title: 'Bab 2: Jurnal Umum', description: 'Desk 2', youtube_video_id: 'dQw4w9WgXcQ', video_chapters: [] },
+    { id: 'mod-ui-3', topic_id: 'bab-3', chapter_order: 3, title: 'Bab 3: Buku Besar', description: 'Desk 3', youtube_video_id: 'dQw4w9WgXcQ', video_chapters: [] },
+  ];
+  uiPart1App.init();
+  const berandaUiHtml = uiPart1App.__mainEl.innerHTML;
+
+  uiPart1App.navigate('profil');
+  const profilUiHtml = uiPart1App.__mainEl.innerHTML;
+
+  check(
+    'UI Bersih (Beranda & Profil): Beranda menampilkan Kuis + hitung mundur reset + Streak + 1 kartu Lanjutkan Bab Berikutnya (tanpa daftar semua bab), dan Profil hanya data akun + Keluar',
+    berandaUiHtml.includes('Mulai Kuis Hari Ini') &&
+      berandaUiHtml.includes('data-wib-reset-countdown') &&
+      berandaUiHtml.includes('Streak Harian') &&
+      berandaUiHtml.includes('Lanjutkan Bab Berikutnya') &&
+      berandaUiHtml.includes('Bab 2: Jurnal Umum') &&
+      !berandaUiHtml.includes('Bab 3: Buku Besar') &&
+      !berandaUiHtml.includes('ID: PAKET-AKL') &&
+      profilUiHtml.includes('Siswa UI Satu') &&
+      profilUiHtml.includes('siswa-ui1@example.invalid') &&
+      profilUiHtml.includes('Keluar') &&
+      !profilUiHtml.includes('Bab 1: Dasar Akuntansi') &&
+      !profilUiHtml.includes('Bab 2: Jurnal Umum') &&
+      !profilUiHtml.includes('Reset Papan Peringkat'),
+    'Beranda or Profil single-place check failed'
   );
 
   const parsedNoKey = AppHelpers.parseRawDocumentTextToQuestions(

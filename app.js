@@ -471,22 +471,21 @@ const App = (() => {
     } catch (e) {}
   }
 
+  function formatWibResetCountdown() {
+    const wibDate = getWibDateObj();
+    const remSecToMidnight =
+      (23 - wibDate.getHours()) * 3600 + (59 - wibDate.getMinutes()) * 60 + (60 - wibDate.getSeconds());
+    const remHours = Math.floor(remSecToMidnight / 3600);
+    const remMins = Math.floor((remSecToMidnight % 3600) / 60);
+    return `Kuis berikutnya dalam ${remHours}j ${remMins}m (00:00 WIB)`;
+  }
+
   function startWibLiveClock() {
     const updateClock = () => {
-      const wibDate = getWibDateObj();
-
-      const hh = String(wibDate.getHours()).padStart(2, '0');
-      const mm = String(wibDate.getMinutes()).padStart(2, '0');
-      const ss = String(wibDate.getSeconds()).padStart(2, '0');
-
-      const remSecToMidnight = (23 - wibDate.getHours()) * 3600 + (59 - wibDate.getMinutes()) * 60 + (60 - wibDate.getSeconds());
-      const remHours = Math.floor(remSecToMidnight / 3600);
-      const remMins = Math.floor((remSecToMidnight % 3600) / 60);
-
-      const clockEl = document.getElementById('wib-live-clock');
-      const resetEl = document.getElementById('wib-reset-countdown');
-      if (clockEl) clockEl.textContent = `WIB ${hh}:${mm}:${ss}`;
-      if (resetEl) resetEl.textContent = `Reset 00:00: ${remHours}j ${remMins}m`;
+      const label = formatWibResetCountdown();
+      document.querySelectorAll('[data-wib-reset-countdown]').forEach((el) => {
+        el.textContent = label;
+      });
     };
     updateClock();
     if (wibClockInterval) clearInterval(wibClockInterval);
@@ -541,7 +540,7 @@ const App = (() => {
         state.currentView = 'beranda';
         updateBrowserUrlForView('beranda', true);
         if (state.currentUser) {
-          setTimeout(() => showToast('Akses Ditolak (403): Rute /admin hanya untuk Pengajar/Admin.'), 80);
+          setTimeout(() => showToast('Halaman Panel Admin hanya dapat diakses oleh Pengajar/Admin.'), 80);
         }
         return;
       }
@@ -598,25 +597,25 @@ const App = (() => {
       updateBrowserUrlForView('beranda', true);
       if (view === 'admin') {
         openGoogleLoginModal(
-          'Halaman Admin CMS dikhususkan bagi Pengajar/Admin. Silakan login menggunakan akun Google Admin Anda.',
+          'Halaman Panel Admin khusus bagi Pengajar/Admin. Silakan masuk menggunakan akun Google Admin Anda.',
           'admin'
         );
       } else {
         openGoogleLoginModal(
-          `Untuk mengakses halaman ${view.toUpperCase()}, silakan masuk menggunakan akun Google terlebih dahulu.`,
+          'Silakan masuk dengan akun Google terlebih dahulu untuk melanjutkan.',
           'student'
         );
       }
       return;
     }
 
-    // Route Guard Ketat RBAC untuk /admin: non-admin dialihkan ke Beranda (/)
+    // Route Guard untuk /admin: non-admin dialihkan ke Beranda (/)
     if (view === 'admin' && (!state.currentUser || state.currentUser.role !== 'admin')) {
       state.currentView = 'beranda';
       updateBrowserUrlForView('beranda', true);
       saveState();
       renderAll();
-      showToast('Akses Ditolak (403): Halaman Admin CMS khusus akun Admin.');
+      showToast('Halaman Panel Admin hanya untuk Pengajar/Admin.');
       return;
     }
 
@@ -660,7 +659,6 @@ const App = (() => {
       updateBrowserUrlForView('beranda', true);
     }
 
-    renderRbacTopBar();
     renderHeaderAndNav();
     const container = document.getElementById('app-main-content');
     if (!container) return;
@@ -689,34 +687,19 @@ const App = (() => {
       case 'admin':
         container.innerHTML = renderAdminCmsView();
         break;
-      case 'blueprint':
-        container.innerHTML = renderBlueprintArchitectureView();
-        break;
       default:
         container.innerHTML = renderStudentDashboardView();
     }
   }
 
-  function renderRbacTopBar() {
-    const roleTag = document.getElementById('active-role-indicator');
-    if (roleTag) {
-      if (!state.currentUser) {
-        roleTag.textContent = 'STATUS: BELUM LOGIN';
-      } else {
-        roleTag.textContent = `SESI AKTIF: ${getRoleLabel(state.currentUser.role)} (${state.currentUser.email})`;
-      }
-    }
-  }
-
   function renderHeaderAndNav() {
     const titles = {
-      beranda: state.currentUser ? 'Beranda & Ringkasan Progres' : 'Portal Belajar & Kuis Harian Club AKL',
-      materi: 'Katalog Materi Belajar (Modul & Video Pembahasan)',
-      kuis: 'Kuis Harian Akuntansi',
-      peringkat: 'Papan Peringkat (Leaderboard) & Daily Streak',
-      profil: 'Profil Akun & Progres Bab Kurikulum',
-      admin: 'Admin CMS Dashboard & Multi-Document Question Parser',
-      blueprint: 'Arsitektur & Skema Database'
+      beranda: 'Beranda',
+      materi: 'Materi',
+      kuis: 'Kuis Harian',
+      peringkat: 'Peringkat',
+      profil: 'Profil',
+      admin: 'Panel Admin'
     };
     const titleEl = document.getElementById('header-page-title');
     if (titleEl) titleEl.textContent = titles[state.currentView] || 'Club AKL';
@@ -729,7 +712,7 @@ const App = (() => {
       btn.classList.toggle('active', btn.getAttribute('data-mnav') === state.currentView);
     });
 
-    // Tampilkan menu Admin CMS di sidebar desktop HANYA jika session terautentikasi memiliki role === 'admin'
+    // Tampilkan menu Panel Admin di sidebar desktop HANYA jika session memiliki role === 'admin'
     const isAdminLogged = Boolean(state.currentUser && state.currentUser.role === 'admin');
     const sidebarAdminLabel = document.getElementById('sidebar-admin-section-label');
     const sidebarAdminBtn = document.getElementById('sidebar-admin-nav-btn');
@@ -744,18 +727,7 @@ const App = (() => {
     if (!state.currentUser) {
       if (streakPill) streakPill.style.display = 'none';
       if (xpPill) xpPill.style.display = 'none';
-      if (userSlot) {
-        userSlot.innerHTML = `
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.openGoogleLoginModal('', 'student')">
-              <span>Login Siswa</span>
-            </button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="App.openGoogleLoginModal('', 'admin')">
-              <span>Login Admin</span>
-            </button>
-          </div>
-        `;
-      }
+      if (userSlot) userSlot.innerHTML = '';
     } else {
       const isAdminUser = state.currentUser.role === 'admin';
       if (streakPill) {
@@ -775,12 +747,12 @@ const App = (() => {
         .toUpperCase();
       if (userSlot) {
         userSlot.innerHTML = `
-          <button type="button" class="user-chip-btn" onclick="App.navigate('profil')" title="Profil & Progres Bab">
+          <button type="button" class="user-chip-btn" onclick="App.navigate('profil')" title="Profil Akun">
             <span class="user-avatar-circle">${initials}</span>
             <span class="user-name-label" style="text-align: left; line-height: 1.15;">
               <div style="font-weight: 700; font-size: 0.8rem;">${escapeHtml(state.currentUser.full_name.split(' ').slice(0, 2).join(' '))}</div>
               <div style="font-size: 0.68rem; color: var(--text-secondary);">
-                ${isAdminUser ? 'Admin Pengajar' : `Kelas ${state.currentUser.grade || 'X'} ${state.currentUser.is_competition_team ? '• Tim Lomba' : '• Siswa'}`}
+                ${isAdminUser ? 'Pengajar / Admin' : `Kelas ${escapeHtml(state.currentUser.grade || 'X')}${state.currentUser.is_competition_team ? ' • Tim Lomba' : ''}`}
               </div>
             </span>
           </button>
@@ -790,7 +762,7 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // 1. GUEST LANDING PAGE VIEW (FR-AUTH-01)
+  // 1. GUEST LANDING PAGE VIEW
   // ==========================================================================
   function renderGuestLandingView() {
     return `
@@ -798,43 +770,41 @@ const App = (() => {
         <div class="hero-grid">
           <div>
             <div class="hero-eyebrow">
-              <span>PROGRAM KEAHLIAN AKUNTANSI &amp; KEUANGAN LEMBAGA (AKL)</span>
+              <span>SMK PL TARCISIUS • AKUNTANSI &amp; KEUANGAN LEMBAGA</span>
             </div>
             <h1 class="hero-title">
-              Pusat Belajar Modul PDF, Video Pembahasan &amp; Kuis Harian Club AKL.
+              Belajar Akuntansi &amp; Kuis Harian Club AKL
             </h1>
             <p class="hero-subtitle">
-              Portal belajar terpadu untuk siswa Akuntansi <strong>SMK PL Tarcisius</strong> dalam mempelajari modul materi, video pembahasan, serta latihan kuis akuntansi harian.
+              Pelajari ringkasan bab, video pembahasan, latihan per topik, dan kuis harian untuk persiapan ujian serta lomba akuntansi.
             </p>
 
-            <div class="hero-cta-row">
+            <div class="hero-cta-row" style="margin-bottom: 10px;">
               <button type="button" class="google-oauth-btn" onclick="App.triggerRealSupabaseGoogleOAuth('student')">
                 <span class="google-icon-wrap" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
                 </span>
-                <span>Masuk sebagai Siswa (Google)</span>
+                <span>Masuk dengan Google</span>
               </button>
+            </div>
 
-              <button type="button" class="btn btn-outline btn-lg" onclick="App.openGoogleLoginModal('', 'admin')">
-                <span>Jalur Login Khusus Admin</span>
-              </button>
-
-              <button type="button" class="btn btn-subtle btn-lg" onclick="App.openPwaInstallModal()">
-                <span>Pasang Aplikasi (PWA HP)</span>
+            <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px;">
+              <button type="button" class="admin-login-link" onclick="App.openGoogleLoginModal('', 'admin')">
+                Masuk sebagai Pengajar / Admin
               </button>
             </div>
 
             <div class="hero-trust-strip">
               <div>
-                <div class="trust-metric-label">Materi Terstruktur</div>
-                <div class="trust-metric-value">Modul &amp; Video Bab</div>
+                <div class="trust-metric-label">Materi Per Bab</div>
+                <div class="trust-metric-value">Ringkasan &amp; Video</div>
               </div>
               <div>
                 <div class="trust-metric-label">Latihan Rutin</div>
                 <div class="trust-metric-value">Kuis Reset 00:00 WIB</div>
               </div>
               <div>
-                <div class="trust-metric-label">Retensi Belajar</div>
+                <div class="trust-metric-label">Belajar Konsisten</div>
                 <div class="trust-metric-value">Streak &amp; Peringkat</div>
               </div>
             </div>
@@ -845,9 +815,8 @@ const App = (() => {
             <div style="display: flex; align-items: center; gap: 14px;">
               <img src="./assets/logo-akl.png" alt="Logo Resmi Akuntansi SMK PL Tarcisius" class="hero-logo-showcase" />
               <div>
-                <span class="badge badge-monochrome" style="margin-bottom: 6px;">IDENTITAS RESMI</span>
-                <h3 style="font-size: 1.15rem;">AKUNTANSI SMK PL TARCISIUS</h3>
-                <p style="font-size: 0.82rem; color: var(--text-secondary);">Portal Terpadu Persiapan Ujian Sekolah, LKS SMK &amp; Olimpiade Akuntansi</p>
+                <h3 style="font-size: 1.12rem; margin-bottom: 4px;">Club AKL SMK PL Tarcisius</h3>
+                <p style="font-size: 0.84rem; color: var(--text-secondary);">Portal belajar siswa untuk persiapan ujian sekolah, LKS SMK, dan olimpiade akuntansi.</p>
               </div>
             </div>
           </div>
@@ -857,7 +826,7 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // 2. STUDENT DASHBOARD VIEW (BERANDA — GAMIFICATION + QUICK ACCESS)
+  // 2. STUDENT DASHBOARD VIEW (BERANDA)
   // ==========================================================================
   function getOrderedChapters() {
     return [...(window.CLUB_AKL_DATA.learningModules || [])].sort(
@@ -886,12 +855,21 @@ const App = (() => {
       return renderDashboardSkeleton();
     }
     const user = state.currentUser;
+    const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
     const allChapters = getOrderedChapters();
     const totalModules = allChapters.length;
     const completedCount = allChapters.filter((m) => state.completedModuleIds.includes(m.id)).length;
     const progressPct = totalModules > 0 ? Math.round((completedCount / totalModules) * 100) : 0;
+    const nextChapter = allChapters.find((m) => !state.completedModuleIds.includes(m.id)) || allChapters[0] || null;
+    const allChaptersDone = totalModules > 0 && completedCount === totalModules;
+
     const quizPkg = window.CLUB_AKL_DATA.dailyQuizPackage;
-    const quizDoneToday = state.quizSession.status === 'submitted';
+    const quizStatus = state.quizSession.status;
+    const quizDoneToday = quizStatus === 'submitted';
+    const quizInProgress = quizStatus === 'in_progress';
+    const activeQuestions = getActiveQuizQuestions();
+    const answeredInProgress = quizInProgress ? countValidPackageAnswers(activeQuestions, state.quizSession.answers) : 0;
+    const totalInProgress = activeQuestions.length || Number(quizPkg.question_count || 10);
 
     // Hitung peringkat user saat ini di Leaderboard Mingguan
     const sortedWeekly = getSortedLeaderboard('weekly', 'ALL');
@@ -904,112 +882,94 @@ const App = (() => {
     const activeStreakDays = getEffectiveActiveStreak(user);
     const streakEarnedToday = Boolean(user.last_quiz_date && String(user.last_quiz_date).slice(0, 10) === getWibDateIso());
 
+    const quizStatusBadgeClass = quizDoneToday ? 'badge-emerald' : 'badge-amber';
+    const quizStatusBadgeText = quizDoneToday
+      ? 'Selesai Hari Ini'
+      : quizInProgress
+        ? 'Sedang Dikerjakan'
+        : 'Tersedia Hari Ini';
+
+    const quizSummaryText =
+      quizDoneToday && state.quizSession.result
+        ? `Skor: <strong>${state.quizSession.result.score}/100</strong> (+${state.quizSession.result.totalXpEarned} XP) • ${
+            state.quizSession.result.streakEligible ? 'Streak +1 tercatat' : 'Streak tidak dihitung (belum lengkap)'
+          }.`
+        : quizInProgress
+          ? `Sesi sedang berjalan (${answeredInProgress}/${totalInProgress} terjawab). Selesaikan sesuai sisa waktu.`
+          : 'Satu percobaan untuk tiap kuis harian. Jawab semua soal untuk +1 Streak; XP dihitung mulai dari 1 jawaban.';
+
+    const quizCtaLabel = quizDoneToday
+      ? 'Lihat Pembahasan →'
+      : quizInProgress
+        ? 'Lanjutkan Kuis Hari Ini →'
+        : 'Mulai Kuis Hari Ini →';
+
+    const quizCtaBtnClass = quizDoneToday ? 'btn-emerald' : 'btn-primary';
+
     return `
-      <!-- Welcome Strip -->
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 22px;">
+      <!-- Sapaan Ringkas -->
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
         <div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
-            <span class="badge badge-monochrome">KELAS ${escapeHtml(user.grade || 'X')} AKL</span>
-            ${user.is_competition_team ? '<span class="badge badge-amber">DELEGASI TIM LOMBA (LKS & OLIMPIADE)</span>' : '<span class="badge badge-emerald">SISWA REGULER</span>'}
-            <span class="badge badge-monochrome tabular-nums">${user.nis ? `NIS: ${escapeHtml(user.nis)}` : 'NIS Belum Diisi'}</span>
-          </div>
-          <h1 style="font-size: 1.55rem;">Selamat Belajar, ${escapeHtml(user.full_name)}</h1>
-        </div>
-
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.openOnboardingModal()">
-            Ubah Profil / Kelas
-          </button>
-          ${
-            user.role === 'admin' || user.role === 'super_admin'
-              ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">Buka Dashboard Admin CMS →</button>`
-              : ''
-          }
-        </div>
-      </div>
-
-      <!-- Top Grid: Daily Quiz 24-Hour Spotlight + Daily Streak & XP Engine -->
-      <div class="dashboard-top-grid">
-        <!-- Left: Daily Quiz 24-Hour Engine Card -->
-        <div class="daily-quiz-spotlight">
-          <div>
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
-              <span class="badge ${quizDoneToday ? 'badge-emerald' : 'badge-amber'}">
-                ${quizDoneToday ? 'KUIS HARIAN SELESAI DIKERJAKAN' : 'KUIS HARIAN AKTIF'}
-              </span>
-              <span class="tabular-nums" style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; color: var(--text-secondary);">
-                ID: ${escapeHtml(quizPkg.package_code)} • Durasi ${formatQuizDurationLabel(quizPkg.duration_seconds || 900)}
-              </span>
-            </div>
-
-            <h2 style="font-size: 1.32rem; margin-bottom: 8px;">${escapeHtml(quizPkg.title)}</h2>
-            <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 16px;">
-              1 paket seragam untuk seluruh siswa AKL SMK PL Tarcisius hari ini. Jawab <strong>semua soal</strong> sebelum pukul <strong>23:59 WIB</strong> untuk meraih <strong>+1 Streak</strong> (wajib lengkap) dan hingga <strong>+325 XP</strong> (XP mulai dihitung dari minimal 1 jawaban valid A–E)!
-            </p>
-
-            <!-- Aturan Reward XP (PRD BAB 3.4) -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-bottom: 16px;">
-              <div style="background: var(--bg-subtle); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-color);">
-                <div style="font-size: 0.72rem; color: var(--text-secondary);">Selesai Kuis (Base)</div>
-                <div class="tabular-nums" style="font-weight: 800; color: var(--accent-emerald);">+100 XP</div>
-              </div>
-              <div style="background: var(--bg-subtle); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-color);">
-                <div style="font-size: 0.72rem; color: var(--text-secondary);">Tiap Jawaban Benar</div>
-                <div class="tabular-nums" style="font-weight: 800; color: var(--accent-emerald);">+15 XP (Maks 150)</div>
-              </div>
-              <div style="background: var(--bg-subtle); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-color);">
-                <div style="font-size: 0.72rem; color: var(--text-secondary);">Nilai Sempurna (100)</div>
-                <div class="tabular-nums" style="font-weight: 800; color: var(--accent-amber);">+50 XP Bonus</div>
-              </div>
-              <div style="background: var(--bg-subtle); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-color);">
-                <div style="font-size: 0.72rem; color: var(--text-secondary);">Kecepatan (&lt;50% Waktu)</div>
-                <div class="tabular-nums" style="font-weight: 800; color: var(--accent-amber);">+25 XP Bonus</div>
-              </div>
-            </div>
-          </div>
-
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--border-color);">
+          <h1 style="font-size: 1.4rem; margin-bottom: 2px;">Halo, ${escapeHtml(user.full_name)}</h1>
+          <div style="font-size: 0.82rem; color: var(--text-secondary);">
             ${
-              quizDoneToday && state.quizSession.result
-                ? `
-                  <div>
-                    <span style="font-size: 0.8rem; color: var(--text-secondary);">Skor Resmi Hari Ini:</span>
-                    <strong class="tabular-nums" style="font-size: 1.15rem; margin-left: 6px; color: var(--accent-emerald);">${state.quizSession.result.score}/100 (+${state.quizSession.result.totalXpEarned} XP)</strong>
-                  </div>
-                  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <button type="button" class="btn btn-emerald" onclick="App.navigate('kuis')">
-                      Lihat Kunci &amp; Pembahasan Jurnal
-                    </button>
-                  </div>
-                `
-                : `
-                  <div style="font-size: 0.8rem; color: var(--text-secondary);">
-                    <strong>1x Percobaan Resmi / Hari</strong> • Auto-Save Lokal &amp; Server Aktif
-                  </div>
-                  <button type="button" class="btn btn-primary btn-lg" onclick="App.navigate('kuis')">
-                    ${state.quizSession.status === 'in_progress' ? 'Lanjutkan Sesi Kuis Harian →' : 'Mulai Kuis Harian Sekarang →'}
-                  </button>
-                `
+              isAdminUser
+                ? 'Pengajar / Admin Club AKL'
+                : `Kelas ${escapeHtml(user.grade || 'X')} AKL${user.is_competition_team ? ' • Tim Lomba' : ''}`
             }
           </div>
         </div>
+        ${
+          isAdminUser
+            ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">Buka Panel Admin →</button>`
+            : ''
+        }
+      </div>
 
-        <!-- Right: Daily Streak, Streak Freeze & Ranking Summary Card -->
+      <!-- Top Grid: Kuis Hari Ini + Streak Harian -->
+      <div class="dashboard-top-grid">
+        <!-- Kartu Kuis Hari Ini -->
+        <div class="daily-quiz-spotlight" style="gap: 12px;">
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+              <span class="badge ${quizStatusBadgeClass}">${quizStatusBadgeText}</span>
+              <span class="tabular-nums" style="font-size: 0.8rem; font-weight: 700; color: var(--text-secondary);">
+                Durasi ${formatQuizDurationLabel(quizPkg.duration_seconds || 900)}
+              </span>
+            </div>
+
+            <h2 style="font-size: 1.24rem; margin-bottom: 6px;">Kuis Harian Akuntansi</h2>
+            <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 8px;">
+              ${quizSummaryText}
+            </p>
+            <div class="quiz-reset-chip tabular-nums" data-wib-reset-countdown>
+              ${formatWibResetCountdown()}
+            </div>
+          </div>
+
+          <div style="padding-top: 10px; border-top: 1px solid var(--border-color);">
+            <button type="button" class="btn ${quizCtaBtnClass} btn-lg" style="width: 100%;" onclick="App.navigate('kuis')">
+              ${quizCtaLabel}
+            </button>
+          </div>
+        </div>
+
+        <!-- Kartu Streak Harian -->
         <div class="streak-card">
           <div>
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
               <div>
-                <div style="font-size: 0.76rem; font-weight: 700; text-transform: uppercase; color: var(--text-secondary);">Retensi Belajar Harian</div>
+                <div style="font-size: 0.76rem; font-weight: 700; text-transform: uppercase; color: var(--text-secondary);">Streak Harian</div>
                 <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.9rem; font-weight: 800; color: var(--accent-emerald); display: flex; align-items: center; gap: 8px;">
                   <span>${activeStreakDays} Hari Beruntun</span>
                 </div>
               </div>
-              <span class="badge badge-monochrome tabular-nums" title="Didapat otomatis setiap kelipatan 7 hari streak beruntun (PRD BAB 3.4)">
+              <span class="badge badge-monochrome tabular-nums" title="Didapat otomatis setiap kelipatan 7 hari streak beruntun dan terpakai otomatis saat bolong 1 hari">
                 ${user.streak_freezes || 0} Streak Freeze
               </span>
             </div>
 
-            <!-- 7-Day Calendar Strip (Berdasarkan Hari WIB & Streak Efektif Database) -->
+            <!-- Strip 7 Hari (Senin–Minggu) -->
             <div class="streak-week-grid" style="margin-bottom: 16px;">
               ${weekDays
                 .map((day, idx) => {
@@ -1031,93 +991,78 @@ const App = (() => {
 
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border-color);">
             <div style="background: var(--bg-subtle); padding: 10px 12px; border-radius: 10px;">
-              <div style="font-size: 0.74rem; color: var(--text-secondary);">Total Akumulasi XP</div>
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">Total XP</div>
               <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.2rem; font-weight: 800; color: var(--accent-amber);">
                 ${formatNum(user.total_xp || 0)} XP
               </div>
             </div>
-            <div style="background: var(--bg-subtle); padding: 10px 12px; border-radius: 10px; cursor: pointer;" onclick="App.navigate('peringkat')">
+            <button type="button" style="background: var(--bg-subtle); padding: 10px 12px; border-radius: 10px; text-align: left;" onclick="App.navigate('peringkat')">
               <div style="font-size: 0.74rem; color: var(--text-secondary);">Peringkat Mingguan</div>
               <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.2rem; font-weight: 800;">
                 ${myRankLabel}
               </div>
-            </div>
+            </button>
           </div>
         </div>
       </div>
 
-      <!-- Progres Belajar per Masing-Masing Bab Terdaftar -->
+      <!-- Satu Kartu: Lanjutkan Bab Berikutnya -->
       <div class="card" style="margin-bottom: 24px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
-          <div>
-            <span class="badge badge-monochrome">PROGRES BELAJAR PER BAB</span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Progres Materi Inti Berdasarkan Bab Terdaftar</h2>
-          </div>
-          <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-            <span class="tabular-nums" style="font-size: 0.86rem; font-weight: 700;">
-              ${completedCount} dari ${totalModules} Bab Selesai (${progressPct}%)
-            </span>
-            <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">
-              Buka Materi PDF &amp; Video →
-            </button>
-          </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+          <h2 style="font-size: 1.12rem;">${allChaptersDone ? 'Semua Bab Selesai' : 'Lanjutkan Bab Berikutnya'}</h2>
+          <span class="tabular-nums" style="font-size: 0.84rem; font-weight: 700; color: var(--text-secondary);">
+            ${completedCount}/${totalModules} Bab Selesai (${progressPct}%)
+          </span>
         </div>
 
-        <!-- Overall Progress Bar -->
-        <div style="width: 100%; height: 10px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; margin-bottom: 20px; border: 1px solid var(--border-color);">
+        <div style="width: 100%; height: 8px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; margin-bottom: 14px; border: 1px solid var(--border-color);">
           <div style="width: ${progressPct}%; height: 100%; background: var(--accent-emerald); transition: width 0.3s ease;"></div>
         </div>
 
         ${
-          allChapters.length === 0
+          !nextChapter
             ? `
-          <div style="background: var(--bg-subtle); border: 1px dashed var(--border-strong); border-radius: 12px; padding: 20px; text-align: center;">
-            <div style="font-weight: 700; font-size: 0.94rem; margin-bottom: 4px;">Belum Ada Bab Materi yang Terdaftar</div>
-            <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: ${user.role === 'admin' ? '12px' : '0'};">
-              Setiap bab materi yang ditambahkan (Bab 1, Bab 2, dst.) akan otomatis menampilkan progres belajarnya di sini.
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <p style="font-size: 0.86rem; color: var(--text-secondary);">
+              Belum ada bab materi yang tersedia.
             </p>
             ${
-              user.role === 'admin'
-                ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.openAddModuleModal()">+ Tambah Bab 1 Sekarang</button>`
+              isAdminUser
+                ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.openAddModuleModal()">+ Tambah Bab 1</button>`
                 : ''
             }
           </div>
         `
-            : `
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;">
-            ${allChapters.map((mod) => renderChapterProgressCard(mod)).join('')}
+            : allChaptersDone
+              ? `
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <p style="font-size: 0.88rem; color: var(--text-secondary);">
+              Semua ${totalModules} bab materi sudah selesai kamu pelajari.
+            </p>
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">
+              Ulas Materi →
+            </button>
+          </div>
+        `
+              : `
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div style="min-width: 0; flex: 1;">
+              <div style="font-weight: 800; font-size: 0.98rem; margin-bottom: 3px;">${escapeHtml(formatChapterTitle(nextChapter))}</div>
+              <p style="font-size: 0.84rem; color: var(--text-secondary);">${escapeHtml(nextChapter.description || '')}</p>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-chapter-progress" data-mod-id="${escapeHtml(nextChapter.id)}">
+                Lanjutkan Bab ${nextChapter.chapter_order || 1} →
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">
+                Lihat Semua Bab
+              </button>
+            </div>
           </div>
         `
         }
       </div>
     `;
-  }
-
-  function renderChapterProgressCard(mod) {
-    const isDone = state.completedModuleIds.includes(mod.id);
-    const pct = isDone ? 100 : 0;
-    return `
-      <div class="card card-interactive" style="padding: 16px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;" data-action="open-chapter-progress" data-mod-id="${escapeHtml(mod.id)}">
-        <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
-            <span class="badge badge-monochrome tabular-nums">BAB ${mod.chapter_order || 1}</span>
-            <span class="badge ${isDone ? 'badge-emerald' : 'badge-monochrome'} tabular-nums">${isDone ? '✓ Selesai (100%)' : 'Belum Selesai (0%)'}</span>
-          </div>
-          <h3 style="font-size: 0.98rem; margin-bottom: 4px;">${escapeHtml(formatChapterTitle(mod))}</h3>
-          <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 10px;">${escapeHtml(mod.description || '')}</p>
-          <div style="width: 100%; height: 6px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-color);">
-            <div style="width: ${pct}%; height: 100%; background: var(--accent-emerald);"></div>
-          </div>
-        </div>
-        <div style="font-size: 0.8rem; font-weight: 700; color: var(--accent-emerald);">
-          ${isDone ? 'Ulas Kembali Bab Ini →' : `Pelajari Bab ${mod.chapter_order || 1} →`}
-        </div>
-      </div>
-    `;
-  }
-
-  function openTrack(trackKey) {
-    navigate('materi');
   }
 
   // ==========================================================================
@@ -1676,17 +1621,6 @@ const App = (() => {
         }
       </div>
     `;
-  }
-
-  function selectMateriTrack(trackKey) {
-    state.selectedTrack = trackKey;
-    const first = window.CLUB_AKL_DATA.learningModules.find((m) => m.track === trackKey);
-    if (first) {
-      state.activeStudyModuleId = first.id;
-      state.activeVideoChapterIdx = 0;
-    }
-    saveState();
-    renderAll();
   }
 
   function openModuleWorkspace(modId, tab) {
@@ -2818,10 +2752,8 @@ const App = (() => {
     `;
   }
 
-  function resetDailyQuizDemo() {}
-
   // ==========================================================================
-  // 5. LEADERBOARD & DAILY STREAK VIEW (PRD BAB 3.4)
+  // 5. LEADERBOARD & DAILY STREAK VIEW
   // ==========================================================================
   function getSortedLeaderboard(period, classFilter) {
     const baseList = structuredClone(window.CLUB_AKL_DATA.leaderboardUsers);
@@ -3113,126 +3045,58 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // 5B. PROFIL & PROGRES PER BAB TERDAFTAR VIEW
+  // 5B. PROFIL AKUN (DATA AKUN & LOGOUT)
   // ==========================================================================
   function renderProfileView() {
     const u = state.currentUser;
     if (!u) return renderGuestLandingView();
     const isAdminUser = u.role === 'admin';
-    const allChapters = getOrderedChapters();
-    const doneCount = allChapters.filter((m) => state.completedModuleIds.includes(m.id)).length;
-    const totalPct = allChapters.length ? Math.round((doneCount / allChapters.length) * 100) : 0;
 
     return `
-      <div class="card" style="margin-bottom: 20px;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border-color);">
-          <div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-              <span class="badge ${isAdminUser ? 'badge-amber' : 'badge-emerald'}">ROLE: ${getRoleLabel(u.role)}</span>
-              ${!isAdminUser ? `<span class="badge badge-monochrome">KELAS ${escapeHtml(u.grade || 'X')} AKL</span>` : ''}
-              ${!isAdminUser && u.nis ? `<span class="badge badge-monochrome tabular-nums">NIS: ${escapeHtml(u.nis)}</span>` : ''}
-            </div>
-            <h1 style="font-size: 1.45rem;">${escapeHtml(u.full_name)}</h1>
-            <p style="font-size: 0.84rem; color: var(--text-secondary); font-family: var(--font-mono); margin-top: 2px;">
-              ${escapeHtml(u.email)}
-            </p>
-          </div>
+      <div class="card" style="max-width: 680px; margin: 0 auto;">
+        <div style="padding-bottom: 16px; border-bottom: 1px solid var(--border-color); margin-bottom: 16px;">
+          <h1 style="font-size: 1.4rem; margin-bottom: 4px;">${escapeHtml(u.full_name)}</h1>
+          <p style="font-size: 0.86rem; color: var(--text-secondary); font-family: var(--font-mono);">
+            ${escapeHtml(u.email)}
+          </p>
+        </div>
 
+        <dl style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px;">
+          <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+            <dt style="font-size: 0.74rem; color: var(--text-secondary);">Peran Akun</dt>
+            <dd style="font-weight: 800; font-size: 0.96rem; margin-top: 2px;">${isAdminUser ? 'Pengajar / Admin' : 'Siswa'}</dd>
+          </div>
+          ${
+            !isAdminUser
+              ? `
+            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+              <dt style="font-size: 0.74rem; color: var(--text-secondary);">Kelas</dt>
+              <dd style="font-weight: 800; font-size: 0.96rem; margin-top: 2px;">Kelas ${escapeHtml(u.grade || 'X')} AKL</dd>
+            </div>
+            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+              <dt style="font-size: 0.74rem; color: var(--text-secondary);">NIS</dt>
+              <dd class="tabular-nums" style="font-weight: 800; font-size: 0.96rem; margin-top: 2px;">${escapeHtml(u.nis || 'Belum diisi')}</dd>
+            </div>
+            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
+              <dt style="font-size: 0.74rem; color: var(--text-secondary);">Kategori</dt>
+              <dd style="font-weight: 800; font-size: 0.96rem; margin-top: 2px;">${u.is_competition_team ? 'Tim Lomba (LKS / Olimpiade)' : 'Siswa Reguler'}</dd>
+            </div>
+          `
+              : ''
+          }
+        </dl>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--border-color);">
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             ${
               !isAdminUser
-                ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.openOnboardingModal()">Ubah Kelas / NIS</button>`
-                : `<button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">Buka Admin CMS &amp; Parser →</button>`
+                ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.openOnboardingModal()">Ubah Data Akun</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">Buka Panel Admin →</button>`
             }
-            <button type="button" class="btn btn-subtle btn-sm" onclick="App.openPwaInstallModal()">Pasang PWA di HP</button>
-            <button type="button" class="btn btn-danger btn-sm" onclick="App.switchRolePreset('guest')">Keluar (Logout)</button>
+            <button type="button" class="btn btn-subtle btn-sm" onclick="App.openPwaInstallModal()">Pasang Aplikasi di HP</button>
           </div>
+          <button type="button" class="btn btn-danger btn-sm" onclick="App.switchRolePreset('guest')">Keluar</button>
         </div>
-
-        ${
-          !isAdminUser
-            ? `
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px;">
-            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.74rem; color: var(--text-secondary);">Total Akumulasi XP</div>
-              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800; color: var(--accent-amber);">${formatNum(u.total_xp || 0)} XP</div>
-            </div>
-            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.74rem; color: var(--text-secondary);">Daily Streak Aktif</div>
-              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800; color: var(--accent-emerald);">${getEffectiveActiveStreak(u)} Hari</div>
-            </div>
-            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.74rem; color: var(--text-secondary);">Cadangan Streak Freeze</div>
-              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">${u.streak_freezes || 0} Freeze</div>
-            </div>
-            <div style="background: var(--bg-subtle); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color);">
-              <div style="font-size: 0.74rem; color: var(--text-secondary);">Penyelesaian Bab</div>
-              <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.3rem; font-weight: 800;">${doneCount}/${allChapters.length} Bab (${totalPct}%)</div>
-            </div>
-          </div>
-        `
-            : `
-          <div style="margin-top: 16px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-            <div>
-              <div style="font-weight: 800; font-size: 0.94rem;">Panel Pengelola &amp; Multi-Document Parser</div>
-              <div style="font-size: 0.82rem; color: var(--text-secondary);">Kelola materi berurutan per bab (Bab 1, Bab 2, dst.), bank soal, dan reset papan peringkat.</div>
-            </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">Reset Papan Peringkat</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="App.navigate('admin')">Masuk ke Admin CMS →</button>
-            </div>
-          </div>
-        `
-        }
-      </div>
-
-      <div class="card">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
-          <div>
-            <span class="badge badge-monochrome">PROGRES BELAJAR PER BAB</span>
-            <h2 style="font-size: 1.2rem; margin-top: 4px;">Status Penyelesaian untuk Masing-Masing Bab Terdaftar</h2>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="App.navigate('materi')">Buka Daftar Materi →</button>
-        </div>
-
-        ${
-          allChapters.length === 0
-            ? `
-          <div style="background: var(--bg-subtle); border: 1px dashed var(--border-strong); border-radius: 12px; padding: 20px; text-align: center;">
-            <div style="font-weight: 700; font-size: 0.92rem; margin-bottom: 4px;">Belum Ada Bab Materi yang Terdaftar</div>
-            <p style="font-size: 0.82rem; color: var(--text-secondary);">Progres per bab akan tampil otomatis di sini begitu pengajar mempublikasikan Bab 1, Bab 2, dan seterusnya.</p>
-          </div>
-        `
-            : `
-          <div style="display: flex; flex-direction: column; gap: 12px;">
-            ${allChapters
-              .map((mod) => {
-                const isDone = state.completedModuleIds.includes(mod.id);
-                const pct = isDone ? 100 : 0;
-                return `
-                  <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;">
-                      <div style="font-weight: 700; font-size: 0.92rem;">
-                        <span class="badge badge-monochrome tabular-nums" style="margin-right: 6px;">BAB ${mod.chapter_order || 1}</span>
-                        ${escapeHtml(formatChapterTitle(mod))}
-                      </div>
-                      <span class="badge ${isDone ? 'badge-emerald' : 'badge-monochrome'} tabular-nums">
-                        ${isDone ? `✓ Selesai (+${mod.xp_reward || 20} XP)` : 'Belum Selesai (0%)'}
-                      </span>
-                    </div>
-                    <div style="width: 100%; height: 8px; background: var(--bg-surface); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-color); margin-bottom: 10px;">
-                      <div style="width: ${pct}%; height: 100%; background: var(--accent-emerald);"></div>
-                    </div>
-                    <button type="button" class="btn btn-subtle btn-sm" data-action="open-chapter-progress" data-mod-id="${escapeHtml(mod.id)}">
-                      ${isDone ? 'Buka Kembali Bab Ini →' : `Pelajari Bab ${mod.chapter_order || 1} →`}
-                    </button>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        `
-        }
       </div>
     `;
   }
@@ -3485,8 +3349,6 @@ const App = (() => {
       }
     `;
   }
-
-  function loadSampleParserBatch() {}
 
   async function extractTextFromPdfBuffer(arrayBuffer) {
     if (!window.pdfjsLib) {
@@ -4491,70 +4353,13 @@ const App = (() => {
     `;
   }
 
-  function toggleUserRoleSuperAdmin() {}
-
   function resetAllDemoData() {
     localStorage.removeItem(STORAGE_KEY);
     location.reload();
   }
 
   // ==========================================================================
-  // 7. CETAK BIRU ARSITEKTUR SERVERLESS (RP 0/BLN) & SKEMA DATABASE (BAB 5 & 6)
-  // ==========================================================================
-  function renderBlueprintArchitectureView() {
-    return `
-      <div class="card" style="margin-bottom: 22px;">
-        <span class="badge badge-emerald">BAB 5 &amp; BAB 6 PRD • ARSITEKTUR NEAR-ZERO COST (RP 0 / BULAN)</span>
-        <h1 style="font-size: 1.5rem; margin-top: 6px; margin-bottom: 8px;">
-          Cetak Biru Infrastruktur Serverless, Diagram Alur &amp; Skema PostgreSQL Club AKL
-        </h1>
-        <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 18px;">
-          Dirancang untuk skala 150–500 siswa aktif dan 5–15 mentor SMK PL Tarcisius menggunakan Free-Tier kelas industri (Next.js Vercel + Supabase PostgreSQL + Cloudflare R2 + YouTube Unlisted + Gemini 2.5 Flash API).
-        </p>
-
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 18px;">
-          <div style="border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; background: var(--bg-primary);">
-            <div style="font-weight: 800; font-size: 0.86rem; margin-bottom: 8px;">Gambar 1 PRD: Alur Multi-Document Question Parser &amp; Siklus Kuis 24-Jam</div>
-            <img src="./assets/diagram-parser-quiz.png" alt="Diagram Alur Multi-Document Parser dan Kuis Harian 24 Jam" style="border-radius: 8px; border: 1px solid var(--border-color);" />
-          </div>
-          <div style="border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; background: var(--bg-primary);">
-            <div style="font-weight: 800; font-size: 0.86rem; margin-bottom: 8px;">Gambar 2 PRD: Arsitektur Sistem &amp; Tech Stack Hemat Biaya (Rp 0 / Bulan)</div>
-            <img src="./assets/diagram-architecture.png" alt="Diagram Arsitektur Serverless Club AKL Rp 0 per Bulan" style="border-radius: 8px; border: 1px solid var(--border-color);" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Spesifikasi API Endpoints (BAB 6.2) -->
-      <div class="card" style="margin-bottom: 22px;">
-        <h2 style="font-size: 1.2rem; margin-bottom: 12px;">Spesifikasi API Endpoints &amp; Server Actions Inti (BAB 6.2 PRD)</h2>
-        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
-          <table class="journal-table">
-            <thead>
-              <tr>
-                <th>Endpoint / Server Action</th>
-                <th>Hak Akses</th>
-                <th>Deskripsi Logika &amp; Keamanan</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td><code>POST /api/auth/onboarding</code></td><td>Student</td><td>Menyimpan profil kelas (X/XI/XII), NIS, dan status Tim Lomba setelah login Google pertama kali.</td></tr>
-              <tr><td><code>GET /api/modules?track=...</code></td><td>Student</td><td>Mengambil katalog modul PDF &amp; video ber-chapter sesuai jenjang kelas beserta status selesai.</td></tr>
-              <tr><td><code>POST /api/modules/:id/complete</code></td><td>Student</td><td>Menandai modul selesai dipelajari dan menambahkan +20 XP secara idempoten (Unique constraint).</td></tr>
-              <tr><td><code>GET /api/quiz/today</code></td><td>Student</td><td>Mengambil metadata Kuis Harian tanggal hari ini (WIB), status attempt user, dan sisa waktu.</td></tr>
-              <tr><td><code>POST /api/quiz/today/start</code></td><td>Student</td><td>Mencatat <code>started_at</code> &amp; <code>expires_at</code> di server dan mengirim soal tanpa <code>correct_option</code>.</td></tr>
-              <tr><td><code>POST /api/quiz/today/submit</code></td><td>Student</td><td>Memvalidasi timer server, menghitung skor &amp; XP, meng-update Daily Streak, dan membuka pembahasan jurnal.</td></tr>
-              <tr><td><code>GET /api/leaderboard?period=...</code></td><td>Student</td><td>Mengambil Top 50 peringkat (Mingguan / All-Time / Kelas) dengan tie-breaker durasi tercepat.</td></tr>
-              <tr><td><code>POST /api/admin/import/parse</code></td><td>Admin</td><td>Menerima file <code>.docx/.pdf/.xlsx</code>, mengekstrak soal via Gemini Flash API ke tabel staging.</td></tr>
-              <tr><td><code>POST /api/admin/import/publish</code></td><td>Admin</td><td>Memvalidasi hasil edit staging admin dan memasukkan soal ke tabel produksi <code>question_bank</code>.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  }
-
-  // ==========================================================================
-  // REAL GOOGLE OAUTH 2.0 & SUPABASE AUTH ENGINE (2 JALUR: SISWA vs ADMIN)
+  // GOOGLE AUTH & SUPABASE ENGINE
   // ==========================================================================
   function getAuthConfig() {
     const cfg = window.CLUB_AKL_CONFIG || {};
@@ -4930,11 +4735,8 @@ const App = (() => {
     }
   }
 
-  function loginWithCustomStudentGoogleForm() {}
-  function loginWithGoogleAccountIdx() {}
-
   // ==========================================================================
-  // MODALS (2 JALUR GOOGLE OAUTH 2.0, ONBOARDING FR-AUTH-02, TABLE UPLOADER)
+  // MODALS (LOGIN, DATA AKUN, KONFIRMASI, TABEL, MATERI, PASANG APLIKASI)
   // ==========================================================================
   function closeModal() {
     const root = document.getElementById('modal-root');
@@ -4948,16 +4750,13 @@ const App = (() => {
 
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
-        <div class="modal-panel modal-xl" style="max-width: 680px;" onclick="event.stopPropagation()">
+        <div class="modal-panel" style="max-width: ${isFocusAdmin ? '460px' : '640px'};" onclick="event.stopPropagation()">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
             <div style="display: flex; align-items: center; gap: 10px;">
               <img src="./assets/logo-akl.png" alt="Logo Club AKL" class="brand-logo-img" />
-              <div>
-                <div style="font-weight: 800; font-size: 1.1rem;">Pilih Jalur Login Portal Club AKL</div>
-                <div style="font-size: 0.76rem; color: var(--text-secondary);">FR-AUTH-01 • Login Akun Google</div>
-              </div>
+              <div style="font-weight: 800; font-size: 1.08rem;">${isFocusAdmin ? 'Masuk sebagai Pengajar / Admin' : 'Masuk ke Club AKL'}</div>
             </div>
-            <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeModal()">✕</button>
+            <button type="button" class="btn btn-subtle btn-sm" aria-label="Tutup" onclick="App.closeModal()">✕</button>
           </div>
 
           ${
@@ -4966,41 +4765,36 @@ const App = (() => {
               : ''
           }
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); gap: 14px; margin-top: 8px;">
-            <!-- JALUR 1: LOGIN SISWA -->
-            <div style="background: var(--bg-subtle); border: 2px solid ${!isFocusAdmin ? 'var(--accent-emerald)' : 'var(--border-color)'}; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;">
-              <div>
-                <span class="badge badge-emerald" style="margin-bottom: 8px;">JALUR 1 • UNTUK SELURUH MURID</span>
-                <h3 style="font-size: 1.08rem; margin-bottom: 6px;">Login Siswa AKL</h3>
-                <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 16px;">
-                  Masuk menggunakan akun Google pribadi atau sekolah (<code>@gmail.com</code> / <code>@belajar.id</code>) untuk mengakses Modul PDF, Video Pembahasan, Kuis Harian, dan Leaderboard.
-                </p>
-              </div>
-              <button type="button" class="google-oauth-btn" style="width: 100%; justify-content: center;" onclick="App.triggerRealSupabaseGoogleOAuth('student')">
-                <span class="google-icon-wrap">
-                  <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-                </span>
-                <span>Masuk sebagai Siswa</span>
+          ${
+            isFocusAdmin
+              ? `
+            <p style="font-size: 0.86rem; color: var(--text-secondary); line-height: 1.55; margin-bottom: 16px;">
+              Khusus akun Google Pengajar/Admin terdaftar untuk mengelola bank soal, status kuis harian, materi bab, dan data siswa.
+            </p>
+            <button type="button" class="google-oauth-btn" style="width: 100%; justify-content: center;" onclick="App.triggerRealSupabaseGoogleOAuth('admin')">
+              <span class="google-icon-wrap" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+              </span>
+              <span>Masuk dengan Google (Admin)</span>
+            </button>
+          `
+              : `
+            <p style="font-size: 0.86rem; color: var(--text-secondary); line-height: 1.55; margin-bottom: 16px;">
+              Masuk menggunakan akun Google pribadi atau sekolah (<code>@gmail.com</code> / <code>@belajar.id</code>) untuk mempelajari materi, mengerjakan kuis harian, dan melihat papan peringkat.
+            </p>
+            <button type="button" class="google-oauth-btn" style="width: 100%; justify-content: center; margin-bottom: 12px;" onclick="App.triggerRealSupabaseGoogleOAuth('student')">
+              <span class="google-icon-wrap" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+              </span>
+              <span>Masuk dengan Google</span>
+            </button>
+            <div style="text-align: center;">
+              <button type="button" class="admin-login-link" onclick="App.openGoogleLoginModal('', 'admin')">
+                Masuk sebagai Pengajar / Admin
               </button>
             </div>
-
-            <!-- JALUR 2: LOGIN KHUSUS ADMIN -->
-            <div style="background: var(--bg-subtle); border: 2px solid ${isFocusAdmin ? 'var(--accent-amber)' : 'var(--border-color)'}; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;">
-              <div>
-                <span class="badge badge-amber" style="margin-bottom: 8px;">JALUR 2 • TERKUNCI KHUSUS ADMIN</span>
-                <h3 style="font-size: 1.08rem; margin-bottom: 6px;">Login Admin Utama</h3>
-                <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 16px;">
-                  Khusus pengelola utama untuk mengelola Bank Soal, Kalender Kuis Harian, dan Modul PDF. <strong>Akun siswa tidak diperbolehkan masuk melalui jalur ini.</strong>
-                </p>
-              </div>
-              <button type="button" class="google-oauth-btn" style="width: 100%; justify-content: center; border-color: var(--accent-amber);" onclick="App.triggerRealSupabaseGoogleOAuth('admin')">
-                <span class="google-icon-wrap">
-                  <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-                </span>
-                <span>Masuk sebagai Admin</span>
-              </button>
-            </div>
-          </div>
+          `
+          }
         </div>
       </div>
     `;
@@ -5012,17 +4806,15 @@ const App = (() => {
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
         <div class="modal-panel" onclick="event.stopPropagation()">
-          <span class="badge" style="background: rgba(220, 38, 38, 0.12); color: var(--accent-danger); border: 1px solid var(--accent-danger); margin-bottom: 10px;">
-            AKSES JALUR ADMIN DITOLAK
-          </span>
-          <h3 style="font-size: 1.25rem; margin-bottom: 8px;">Akun Google Ini Tidak Diizinkan Masuk sebagai Admin</h3>
+          <span class="badge badge-danger" style="margin-bottom: 10px;">Akses Admin Ditolak</span>
+          <h3 style="font-size: 1.2rem; margin-bottom: 8px;">Akun Google Ini Tidak Terdaftar sebagai Admin</h3>
           <p style="font-size: 0.88rem; color: var(--text-secondary); line-height: 1.55; margin-bottom: 16px;">
-            Akun <strong>${escapeHtml(attemptedEmail)}</strong> bukan akun Admin utama Portal Club AKL. Sesuai kebijakan keamanan, hanya 1 akun Google Admin utama yang diperbolehkan masuk melalui Jalur Admin.
+            Akun <strong>${escapeHtml(attemptedEmail)}</strong> bukan akun Pengajar/Admin yang terdaftar di Club AKL. Silakan masuk melalui jalur siswa.
           </p>
           <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline" onclick="App.closeModal()">Tutup</button>
             <button type="button" class="btn btn-emerald" onclick="App.closeModal(); App.triggerRealSupabaseGoogleOAuth('student');">
-              Masuk Melalui Jalur Login Siswa →
+              Masuk sebagai Siswa →
             </button>
           </div>
         </div>
@@ -5030,10 +4822,6 @@ const App = (() => {
     `;
   }
 
-  function openGoogleSetupWizardModal() {}
-  function saveGoogleOAuthConfig() {}
-
-  // FR-AUTH-02: First-Time Student Onboarding Modal
   function openOnboardingModal() {
     const u = state.currentUser || {
       full_name: '',
@@ -5046,41 +4834,40 @@ const App = (() => {
     root.innerHTML = `
       <div class="modal-backdrop">
         <div class="modal-panel" onclick="event.stopPropagation()">
-          <span class="badge badge-emerald" style="margin-bottom: 8px;">FR-AUTH-02 • FIRST-TIME STUDENT ONBOARDING</span>
-          <h2 style="font-size: 1.35rem; margin-bottom: 6px;">Lengkapi Profil Siswa AKL SMK PL Tarcisius</h2>
+          <h2 style="font-size: 1.3rem; margin-bottom: 6px;">Lengkapi Data Akun Siswa</h2>
           <p style="font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 18px;">
-            Data ini digunakan untuk menyesuaikan kurikulum kelas (Kelas X, XI, XII, atau Tim Lomba) serta filter papan peringkat Leaderboard.
+            Data ini digunakan untuk menampilkan nama, kelas, dan peringkatmu di Club AKL.
           </p>
 
           <form onsubmit="App.submitOnboardingForm(event)" style="display: flex; flex-direction: column; gap: 14px;">
             <div>
-              <label class="form-label" for="onb-name">(a) Nama Lengkap Sesuai Absen:</label>
-              <input type="text" id="onb-name" class="form-input" required value="${escapeHtml(u.full_name)}" placeholder="Masukkan nama lengkap Anda" />
+              <label class="form-label" for="onb-name">Nama Lengkap Sesuai Absen:</label>
+              <input type="text" id="onb-name" class="form-input" required value="${escapeHtml(u.full_name)}" placeholder="Masukkan nama lengkap" />
             </div>
 
             <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
               <div>
-                <label class="form-label" for="onb-grade">(b) Tingkat Kelas AKL:</label>
+                <label class="form-label" for="onb-grade">Kelas:</label>
                 <select id="onb-grade" class="form-select" required>
-                  <option value="X" ${u.grade === 'X' ? 'selected' : ''}>Kelas X AKL (Dasar)</option>
-                  <option value="XI" ${u.grade === 'XI' ? 'selected' : ''}>Kelas XI AKL (Dagang & Pajak)</option>
-                  <option value="XII" ${u.grade === 'XII' ? 'selected' : ''}>Kelas XII AKL (Manufaktur)</option>
+                  <option value="X" ${u.grade === 'X' ? 'selected' : ''}>Kelas X AKL</option>
+                  <option value="XI" ${u.grade === 'XI' ? 'selected' : ''}>Kelas XI AKL</option>
+                  <option value="XII" ${u.grade === 'XII' ? 'selected' : ''}>Kelas XII AKL</option>
                 </select>
               </div>
               <div>
-                <label class="form-label" for="onb-nis">(d) Nomor Induk Siswa (NIS / Absen):</label>
+                <label class="form-label" for="onb-nis">Nomor Induk Siswa (NIS):</label>
                 <input type="text" id="onb-nis" class="form-input tabular-nums" required value="${escapeHtml(u.nis || '')}" placeholder="Contoh: 250114" />
               </div>
             </div>
 
             <div>
-              <label class="form-label">(c) Status Keanggotaan Club AKL:</label>
+              <div class="form-label">Kategori Keanggotaan:</div>
               <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 12px; font-size: 0.84rem;">
                 <div style="font-weight: 700; margin-bottom: 2px;">
-                  ${u.is_competition_team ? 'Anggota Tim Lomba (Delegasi LKS & Olimpiade Akuntansi)' : 'Siswa Reguler (Persiapan Ujian Sekolah & Kompetensi AKL)'}
+                  ${u.is_competition_team ? 'Tim Lomba (LKS & Olimpiade Akuntansi)' : 'Siswa Reguler'}
                 </div>
                 <div style="font-size: 0.76rem; color: var(--text-secondary);">
-                  Penetapan status <strong>Tim Lomba (LKS/Olimpiade)</strong> diverifikasi &amp; diatur langsung oleh Pengajar/Admin Club AKL.
+                  Status Tim Lomba ditetapkan oleh Pengajar/Admin Club AKL.
                 </div>
               </div>
             </div>
@@ -5088,7 +4875,7 @@ const App = (() => {
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
               ${u.is_onboarded ? `<button type="button" class="btn btn-outline" onclick="App.closeModal()">Batal</button>` : ''}
               <button type="submit" class="btn btn-primary">
-                Simpan Profil &amp; Mulai Belajar →
+                Simpan Data Akun
               </button>
             </div>
           </form>
@@ -5127,7 +4914,7 @@ const App = (() => {
     closeModal();
     saveState();
     renderAll();
-    showToast(`Onboarding selesai! Profil ${state.currentUser.full_name} (Kelas ${grade}) tersimpan.`);
+    showToast(`Data akun ${state.currentUser.full_name} (Kelas ${grade}) berhasil disimpan.`);
   }
 
   function confirmSubmitQuizModal() {
@@ -5472,76 +5259,6 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     showToast(`"${title}" berhasil dipublikasikan ke daftar materi inti.`);
   }
 
-  function openAdminAccessPromptModal() {
-    const root = document.getElementById('modal-root');
-    if (!root) return;
-    root.innerHTML = `
-      <div class="modal-backdrop" onclick="App.closeModal()">
-        <div class="modal-panel" onclick="event.stopPropagation()">
-          <span class="badge" style="background: rgba(220, 38, 38, 0.12); color: var(--accent-danger); border: 1px solid var(--accent-danger); margin-bottom: 8px;">
-            AKSES ADMIN DITOLAK
-          </span>
-          <h3 style="font-size: 1.22rem; margin-bottom: 8px;">Halaman Ini Terkunci Khusus Akun Admin Utama</h3>
-          <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 18px;">
-            Saat ini Anda login melalui <strong>Jalur Siswa (${escapeHtml(state.currentUser.full_name)})</strong>. Sesuai kebijakan keamanan, akun siswa tidak diperbolehkan mengakses halaman Admin CMS.
-          </p>
-          <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary" onclick="App.closeModal()">Mengerti &amp; Kembali Belajar</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function openProfileModal() {
-    if (!state.currentUser) {
-      openGoogleLoginModal();
-      return;
-    }
-    const u = state.currentUser;
-    const isAdminUser = u.role === 'admin' || u.role === 'super_admin';
-    const root = document.getElementById('modal-root');
-    if (!root) return;
-    root.innerHTML = `
-      <div class="modal-backdrop" onclick="App.closeModal()">
-        <div class="modal-panel" onclick="event.stopPropagation()">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-            <h3 style="font-size: 1.2rem;">Profil Sesi Google OAuth</h3>
-            <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeModal()">✕</button>
-          </div>
-
-          <div style="background: var(--bg-subtle); padding: 16px; border-radius: 12px; margin-bottom: 16px;">
-            <div style="font-weight: 800; font-size: 1.1rem;">${escapeHtml(u.full_name)}</div>
-            <div style="font-size: 0.82rem; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 8px;">${escapeHtml(u.email)}</div>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-              <span class="badge ${isAdminUser ? 'badge-amber' : 'badge-monochrome'}">Jalur: ${getRoleLabel(u.role)}</span>
-              ${
-                !isAdminUser
-                  ? `
-                <span class="badge badge-monochrome">Kelas ${escapeHtml(u.grade || 'X')} AKL</span>
-                <span class="badge badge-emerald tabular-nums">Streak ${getEffectiveActiveStreak(u)} Hari</span>
-                <span class="badge badge-amber tabular-nums">${formatNum(u.total_xp || 0)} XP</span>
-              `
-                  : `<span class="badge badge-emerald">Akses Penuh Admin CMS</span>`
-              }
-            </div>
-          </div>
-
-          <div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-            ${
-              !isAdminUser
-                ? `<button type="button" class="btn btn-outline btn-sm" onclick="App.closeModal(); App.openOnboardingModal();">Edit Data Profil (Kelas / NIS)</button>`
-                : `<div></div>`
-            }
-            <button type="button" class="btn btn-danger btn-sm" onclick="App.closeModal(); App.switchRolePreset('guest');">
-              Keluar dari Akun Google (Logout)
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
   function openPwaInstallModal() {
     if (deferredPwaPrompt) {
       deferredPwaPrompt.prompt();
@@ -5552,15 +5269,14 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
         <div class="modal-panel" onclick="event.stopPropagation()">
-          <span class="badge badge-emerald" style="margin-bottom: 8px;">PROGRESSIVE WEB APP</span>
-          <h3 style="font-size: 1.22rem; margin-bottom: 8px;">Pasang Club AKL di Layar Utama Smartphone</h3>
+          <h3 style="font-size: 1.2rem; margin-bottom: 8px;">Pasang Club AKL di Layar Utama HP</h3>
           <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 14px;">
-            Website Club AKL telah dilengkapi dengan <code>manifest.webmanifest</code>, ikon resmi SMK PL Tarcisius, dan <em>Service Worker</em> untuk penyimpanan cache offline:
+            Kamu bisa memasang Club AKL seperti aplikasi biasa agar lebih cepat dibuka dan materi yang pernah dibuka tetap bisa dibaca saat sinyal terputus:
           </p>
           <ul style="font-size: 0.85rem; color: var(--text-secondary); padding-left: 18px; margin-bottom: 18px; line-height: 1.65;">
-            <li><strong>Android (Chrome):</strong> Ketuk ikon menu titik tiga <code>⋮</code> di pojok kanan atas browser lalu pilih <strong>"Tambahkan ke Layar Utama" (Add to Home Screen / Install App)</strong>.</li>
-            <li><strong>iOS (Safari iPhone):</strong> Ketuk tombol <strong>Bagikan (Share)</strong> di bagian bawah lalu pilih <strong>"Add to Home Screen"</strong>.</li>
-            <li><strong>Desktop (Chrome / Edge):</strong> Klik ikon <strong>Install Club AKL</strong> di sisi kanan bilah alamat URL.</li>
+            <li><strong>Android (Chrome):</strong> Ketuk menu titik tiga (⋮) di pojok kanan atas lalu pilih <strong>Tambahkan ke Layar Utama</strong> atau <strong>Instal Aplikasi</strong>.</li>
+            <li><strong>iPhone (Safari):</strong> Ketuk tombol <strong>Bagikan (Share)</strong> di bagian bawah lalu pilih <strong>Tambahkan ke Layar Utama</strong>.</li>
+            <li><strong>Komputer (Chrome / Edge):</strong> Klik ikon <strong>Instal</strong> di sisi kanan bilah alamat.</li>
           </ul>
           <div style="display: flex; justify-content: flex-end;">
             <button type="button" class="btn btn-primary" onclick="App.closeModal()">Mengerti</button>
@@ -5607,9 +5323,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     navigate,
     toggleTheme,
     switchRolePreset,
-    openTrack,
     openChapterFromProgress,
-    selectMateriTrack,
     openModuleWorkspace,
     setStudyModeTab,
     jumpToVideoChapter,
@@ -5622,11 +5336,9 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     toggleOfflineSimulation,
     submitDailyQuiz,
     confirmSubmitQuizModal,
-    resetDailyQuizDemo,
     setLeaderboardFilter,
     openResetLeaderboardDialog,
     setAdminTab,
-    loadSampleParserBatch,
     handleAdminFileUpload,
     addManualStagingQuestion,
     removeStagingQuestion,
@@ -5643,14 +5355,9 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     deleteModuleAdmin,
     fetchAdminStudentsFromSupabase,
     adminToggleCompetitionTeam,
-    toggleUserRoleSuperAdmin,
     resetAllDemoData,
     openGoogleLoginModal,
-    loginWithGoogleAccountIdx,
     triggerRealSupabaseGoogleOAuth,
-    loginWithCustomStudentGoogleForm,
-    openGoogleSetupWizardModal,
-    saveGoogleOAuthConfig,
     openOnboardingModal,
     submitOnboardingForm,
     openAttachTableModal,
@@ -5663,7 +5370,6 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     selectTopicPracticeOption,
     submitTopicPracticeQuiz,
     exitTopicPracticeMode,
-    openProfileModal,
     openPwaInstallModal,
     closeModal
   };
