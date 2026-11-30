@@ -66,7 +66,7 @@ async function req(url, { method = 'GET', headers = {}, body } = {}) {
   try {
     json = text ? JSON.parse(text) : null;
   } catch {}
-  return { status: res.status, ok: res.ok, json, text };
+  return { status: res.status, ok: res.ok, json, text, headers: res.headers };
 }
 
 function psql(sql) {
@@ -89,26 +89,66 @@ function check(name, cond, detail = '') {
   }
 }
 
-function loadAppHelpers() {
+function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathname = '/' } = {}) {
   const appCode = fs.readFileSync(path.join(REPO_ROOT, 'app.js'), 'utf8');
-  const storage = new Map();
+  const storage = new Map(Object.entries(initialStorage));
+  const elements = new Map();
+  const makeEl = (id = '') => ({
+    id,
+    innerHTML: '',
+    textContent: '',
+    value: '',
+    style: {},
+    dataset: {},
+    classList: { toggle: () => {}, add: () => {}, remove: () => {} },
+    setAttribute: () => {},
+    getAttribute: () => null,
+    addEventListener: () => {},
+    appendChild: () => {},
+    remove: () => {},
+    scrollIntoView: () => {},
+    closest: () => null,
+  });
+  const docListeners = new Map();
+  const mainEl = makeEl('app-main-content');
+  const modalEl = makeEl('modal-root');
+  const toastEl = makeEl('toast-stack');
+  elements.set('app-main-content', mainEl);
+  elements.set('modal-root', modalEl);
+  elements.set('toast-stack', toastEl);
+
   const sandbox = {
     window: {
       CLUB_AKL_CONFIG: { SUPABASE_URL: API_URL, SUPABASE_ANON_KEY: ANON_KEY },
-      CLUB_AKL_DATA: { learningModules: [], leaderboardUsers: [], dailyQuizPackage: {} },
+      CLUB_AKL_DATA: {
+        learningModules: [],
+        leaderboardUsers: [],
+        dailyQuizPackage: {
+          id: 'quiz-server-wib',
+          package_code: 'PAKET-AKL-TEST',
+          title: 'Paket Uji',
+          duration_seconds: 900,
+          questions: [],
+        },
+      },
+      supabase: mockSupabaseClient ? { createClient: () => mockSupabaseClient } : undefined,
       matchMedia: () => ({ matches: false }),
       addEventListener: () => {},
-      location: { protocol: 'http:', hostname: '127.0.0.1', pathname: '/' },
+      location: { protocol: 'http:', hostname: '127.0.0.1', pathname },
       history: { replaceState: () => {}, pushState: () => {} },
       scrollTo: () => {},
     },
     document: {
       documentElement: { setAttribute: () => {} },
-      body: { classList: { toggle: () => {} } },
-      getElementById: () => null,
+      body: { classList: { toggle: () => {} }, appendChild: () => {} },
+      getElementById: (id) => elements.get(id) || null,
       querySelectorAll: () => [],
       querySelector: () => null,
-      addEventListener: () => {},
+      createElement: (tag) => makeEl(tag),
+      addEventListener: (evt, fn) => {
+        if (!docListeners.has(evt)) docListeners.set(evt, []);
+        docListeners.get(evt).push(fn);
+      },
     },
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
@@ -116,12 +156,12 @@ function loadAppHelpers() {
       removeItem: (k) => storage.delete(k),
     },
     navigator: { onLine: true },
-    location: { protocol: 'http:', hostname: '127.0.0.1', pathname: '/' },
+    location: { protocol: 'http:', hostname: '127.0.0.1', pathname },
     console,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
+    setTimeout: (fn) => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
     Date,
     URL,
     Set,
@@ -138,7 +178,13 @@ function loadAppHelpers() {
   };
   vm.createContext(sandbox);
   vm.runInContext(appCode + '\nthis.__EXPORTED_APP__ = App;', sandbox);
-  return sandbox.__EXPORTED_APP__;
+  const app = sandbox.__EXPORTED_APP__;
+  app.__sandbox = sandbox;
+  app.__storage = storage;
+  app.__mainEl = mainEl;
+  app.__modalEl = modalEl;
+  app.__docListeners = docListeners;
+  return app;
 }
 
 async function startLocalServerInstance() {
@@ -304,7 +350,167 @@ try {
     `login=${localAdmLogin2.status} profile=${localAdmProfile2.status}`
   );
 
-  // 1e. Pure frontend logic tests from app.js
+  // 1e. Pure frontend logic tests from app.js (termasuk Bagian A: Status & Riwayat Kuis Harian)
+  const appSource = fs.readFileSync(path.join(REPO_ROOT, 'app.js'), 'utf8');
+  check(
+    'Bagian A: Fungsi kalender palsu (initQuizScheduleCalendar, autoGenerateMixedQuizPackage, toggleScheduleDayStatus) sudah dihapus dari app.js',
+    !appSource.includes('initQuizScheduleCalendar') &&
+      !appSource.includes('autoGenerateMixedQuizPackage') &&
+      !appSource.includes('toggleScheduleDayStatus') &&
+      !appSource.includes('2026-11-14') &&
+      !appSource.includes('2026-11-28'),
+    'Legacy fake calendar symbol still found in app.js'
+  );
+
+  // Uji pembersihan sisa localStorage quizScheduleDays + durasi Beranda dinamis dari duration_seconds
+  const legacyApp = loadAppHelpers({
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: {
+          id: '11111111-1111-4111-8111-111111111111',
+          email: 'siswa-vm@example.invalid',
+          full_name: 'Siswa VM',
+          role: 'student',
+          grade: 'XI',
+          is_onboarded: true,
+        },
+        currentView: 'beranda',
+        quizScheduleDays: [{ date: '2026-11-14', status: 'ACTIVE_TODAY' }],
+      }),
+    },
+  });
+  legacyApp.__sandbox.window.CLUB_AKL_DATA.dailyQuizPackage.duration_seconds = 1200;
+  legacyApp.init();
+  const persistedAfterInit = JSON.parse(legacyApp.__storage.get('club_akl_tarcisius_prod_v3') || '{}');
+  check(
+    'Bagian A: loadState membersihkan sisa quizScheduleDays dari localStorage dan Beranda menampilkan durasi sesuai duration_seconds (20 Menit)',
+    !('quizScheduleDays' in persistedAfterInit) &&
+      legacyApp.formatQuizDurationLabel(1200) === '20 Menit' &&
+      legacyApp.formatQuizDurationLabel(930) === '15 Menit 30 Detik' &&
+      legacyApp.__mainEl.innerHTML.includes('Durasi 20 Menit') &&
+      !legacyApp.__mainEl.innerHTML.includes('Durasi 15 Menit'),
+    'Legacy schedule cleanup or dynamic Beranda duration failed'
+  );
+
+  // Uji keadaan loading, error, kosong, dan data asli (termasuk aria-label) pada Tab 2 Admin
+  let mockMode = 'pending';
+  let pendingResolve = null;
+  const mockAdminClient = {
+    rpc: () => Promise.resolve({ data: null, error: null }),
+    auth: {
+      getSession: () =>
+        Promise.resolve({
+          data: { session: { user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', email: 'admin-vm@example.invalid' } } },
+        }),
+    },
+    from: (table) => ({
+      select: () => {
+        if (table === 'users') {
+          return {
+            eq: () => ({
+              maybeSingle: () =>
+                Promise.resolve({
+                  data: {
+                    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                    email: 'admin-vm@example.invalid',
+                    full_name: 'Admin VM',
+                    role: 'admin',
+                    is_onboarded: true,
+                  },
+                  error: null,
+                }),
+            }),
+          };
+        }
+        if (table === 'user_module_progress') {
+          return { eq: () => Promise.resolve({ data: [], error: null }) };
+        }
+        if (table === 'learning_modules') {
+          return { eq: () => ({ order: () => Promise.resolve({ data: [], error: null }) }) };
+        }
+        if (table === 'question_bank') {
+          if (mockMode === 'pending') return new Promise((r) => { pendingResolve = () => r({ count: 0, error: null }); });
+          if (mockMode === 'error') return Promise.resolve({ count: null, error: { message: 'Simulasi DB error' } });
+          if (mockMode === 'empty') return Promise.resolve({ count: 12, error: null });
+          return Promise.resolve({ count: 15, error: null });
+        }
+        if (table === 'daily_quizzes') {
+          return {
+            order: () => ({
+              range: () => {
+                if (mockMode === 'empty') return Promise.resolve({ data: [], count: 0, error: null });
+                return Promise.resolve({
+                  data: [
+                    {
+                      id: 'quiz-2026-11-30',
+                      package_code: 'PAKET-AKL-20261130',
+                      quiz_date: '2026-11-30',
+                      title: 'Paket Nyata Server',
+                      duration_seconds: 1200,
+                      is_active: true,
+                      daily_quiz_items: [{ count: 10 }],
+                      quiz_attempts: [{ count: 7 }],
+                    },
+                  ],
+                  count: 1,
+                  error: null,
+                });
+              },
+            }),
+          };
+        }
+        return Promise.resolve({ data: [], error: null });
+      },
+    }),
+  };
+  const adminScheduleApp = loadAppHelpers({
+    pathname: '/admin',
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          email: 'admin-vm@example.invalid',
+          full_name: 'Admin VM',
+          role: 'admin',
+          is_onboarded: true,
+        },
+        currentView: 'admin',
+        adminTab: 'schedule',
+      }),
+    },
+    mockSupabaseClient: mockAdminClient,
+  });
+  adminScheduleApp.init();
+  const loadingHtml = adminScheduleApp.__mainEl.innerHTML;
+  if (pendingResolve) pendingResolve();
+  await new Promise((r) => setTimeout(r, 10));
+
+  mockMode = 'error';
+  await adminScheduleApp.fetchAdminQuizStatusFromSupabase();
+  const errorHtml = adminScheduleApp.__mainEl.innerHTML;
+
+  mockMode = 'empty';
+  await adminScheduleApp.fetchAdminQuizStatusFromSupabase();
+  const emptyHtml = adminScheduleApp.__mainEl.innerHTML;
+
+  mockMode = 'data';
+  await adminScheduleApp.fetchAdminQuizStatusFromSupabase();
+  const dataHtml = adminScheduleApp.__mainEl.innerHTML;
+
+  check(
+    'Bagian A: Tab 2 menampilkan state loading, error, kosong, dan data asli dari DB dengan aria-label benar (tanpa data buatan)',
+    loadingHtml.includes('aria-busy="true"') &&
+      errorHtml.includes('Simulasi DB error') &&
+      emptyHtml.includes('Belum Ada Paket Kuis Harian di Database') &&
+      dataHtml.includes('aria-label="Tabel Riwayat Paket Kuis Harian"') &&
+      !dataHtml.includes('aria-label="Tabel Jurnal Akuntansi"') &&
+      dataHtml.includes('15 Soal') &&
+      dataHtml.includes('20 Menit') &&
+      dataHtml.includes('10 Soal') &&
+      dataHtml.includes('7 Peserta'),
+    'Admin Tab 2 state rendering check failed'
+  );
+
   const AppHelpers = loadAppHelpers();
 
   const parsedNoKey = AppHelpers.parseRawDocumentTextToQuestions(
@@ -686,6 +892,69 @@ try {
     body: { p_user_id: stu1Id, p_is_competition_team: true },
   });
   check('REST Admin RPC admin_set_competition_team berhasil', admSetComp.ok && admSetComp.json?.is_competition_team === true, admSetComp.text);
+
+  // 2h. Bagian A (Live DB & RLS): Admin membaca exact count question_bank, paket, jumlah soal & peserta; Siswa TIDAK boleh baca data khusus Admin!
+  const admBankHead = await req(`${API_URL}/rest/v1/question_bank?select=id`, {
+    method: 'HEAD',
+    headers: { ...admHeaders, Prefer: 'count=exact' },
+  });
+  const admBankRange = admBankHead.headers.get('content-range') || '';
+  const admBankCount = Number(admBankRange.split('/')[1] || 0);
+  check(
+    'Bagian A (Admin): HEAD question_bank count=exact mengembalikan jumlah asli 12 soal tanpa terpotong',
+    admBankHead.ok && admBankCount === 12,
+    `status=${admBankHead.status} content-range=${admBankRange}`
+  );
+
+  const admQuizHist = await req(
+    `${API_URL}/rest/v1/daily_quizzes?select=id,package_code,quiz_date,title,duration_seconds,is_active,daily_quiz_items(count),quiz_attempts(count)&order=quiz_date.desc`,
+    { headers: { ...admHeaders, Prefer: 'count=exact' } }
+  );
+  const firstQuiz = Array.isArray(admQuizHist.json) ? admQuizHist.json[0] : null;
+  check(
+    'Bagian A (Admin): Query daily_quizzes + embedded count mengembalikan jumlah soal=10 dan jumlah peserta=4 asli dari DB',
+    admQuizHist.ok &&
+      Boolean(firstQuiz) &&
+      firstQuiz.daily_quiz_items?.[0]?.count === 10 &&
+      firstQuiz.quiz_attempts?.[0]?.count === 4,
+    `status=${admQuizHist.status} body=${admQuizHist.text}`
+  );
+
+  const stuBankHead = await req(`${API_URL}/rest/v1/question_bank?select=id`, {
+    method: 'HEAD',
+    headers: { ...stu1Headers, Prefer: 'count=exact' },
+  });
+  const stuBankRange = stuBankHead.headers.get('content-range') || '';
+  const stuBankCount = Number((stuBankRange.split('/')[1] || '0').replace('*', '0'));
+  const stuItemsRes = await req(`${API_URL}/rest/v1/daily_quiz_items?select=daily_quiz_id,question_id`, {
+    headers: stu1Headers,
+  });
+  const stuQuizHistRes = await req(
+    `${API_URL}/rest/v1/daily_quizzes?select=id,daily_quiz_items(count),quiz_attempts(count)&order=quiz_date.desc`,
+    { headers: stu1Headers }
+  );
+  const stuFirstQuiz = Array.isArray(stuQuizHistRes.json) ? stuQuizHistRes.json[0] : null;
+  const stuAllAttempts = await req(`${API_URL}/rest/v1/quiz_attempts?select=id,user_id`, {
+    headers: stu1Headers,
+  });
+  const stuAllUsers = await req(`${API_URL}/rest/v1/users?select=id,email`, {
+    headers: stu1Headers,
+  });
+  check(
+    'Bagian A (RLS Siswa): Siswa TIDAK bisa membaca data khusus Admin (question_bank=0, daily_quiz_items=0, quiz_attempts/users hanya milik sendiri)',
+    stuBankCount === 0 &&
+      Array.isArray(stuItemsRes.json) &&
+      stuItemsRes.json.length === 0 &&
+      stuFirstQuiz?.daily_quiz_items?.[0]?.count === 0 &&
+      stuFirstQuiz?.quiz_attempts?.[0]?.count === 1 &&
+      Array.isArray(stuAllAttempts.json) &&
+      stuAllAttempts.json.length === 1 &&
+      stuAllAttempts.json[0].user_id === stu1Id &&
+      Array.isArray(stuAllUsers.json) &&
+      stuAllUsers.json.length === 1 &&
+      stuAllUsers.json[0].id === stu1Id,
+    `bankRange=${stuBankRange} items=${stuItemsRes.text} quiz=${stuQuizHistRes.text} attempts=${stuAllAttempts.text} users=${stuAllUsers.text}`
+  );
 
   console.log(`\nINTEGRATION_SUMMARY: passed=${passed}, failed=${failed}`);
   if (failed > 0) process.exitCode = 1;

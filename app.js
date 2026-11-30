@@ -52,8 +52,7 @@ const App = (() => {
     activeBatchMeta: null,
     stagingQuestions: [],
     showRawJsonModal: false,
-    publishedCustomQuestions: [],
-    quizScheduleDays: []
+    publishedCustomQuestions: []
   };
 
   let quizTimerInterval = null;
@@ -68,6 +67,15 @@ const App = (() => {
   let isLeaderboardLoading = false;
   let adminStudents = [];
   let isAdminStudentsLoading = false;
+  let adminQuizStatus = {
+    loaded: false,
+    isLoading: false,
+    error: '',
+    questionBankCount: 0,
+    totalQuizzesCount: 0,
+    quizzes: [],
+    lastUpdatedAt: null
+  };
 
   // ==========================================================================
   // LIGHTWEIGHT STALE-WHILE-REVALIDATE (SWR) CLIENT CACHE & OFFLINE STORAGE
@@ -206,7 +214,6 @@ const App = (() => {
     loadState();
     restoreOfflineCachedModules();
     applyTheme(state.theme);
-    initQuizScheduleCalendar();
     syncRouteFromLocation();
     updateOnlineStatusBanner();
     initRealGoogleAndSupabaseAuth();
@@ -243,7 +250,12 @@ const App = (() => {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
+        const hadLegacySchedule = Object.prototype.hasOwnProperty.call(parsed, 'quizScheduleDays');
+        if (hadLegacySchedule) {
+          delete parsed.quizScheduleDays;
+        }
         state = { ...state, ...parsed, quizSession: { ...state.quizSession, ...(parsed.quizSession || {}) } };
+        delete state.quizScheduleDays;
         // Bersihkan sesi lama pra-RBAC yang belum memiliki UUID JWT Supabase resmi
         if (state.currentUser && (!state.currentUser.id || String(state.currentUser.id).startsWith('usr-'))) {
           state.currentUser = null;
@@ -253,6 +265,9 @@ const App = (() => {
         }
         if (Array.isArray(state.stagingQuestions)) {
           state.stagingQuestions = state.stagingQuestions.filter((q) => !String(q.id || '').startsWith('stg-'));
+        }
+        if (hadLegacySchedule) {
+          saveState();
         }
       } else {
         state.currentUser = null;
@@ -264,38 +279,26 @@ const App = (() => {
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const toPersist = { ...state };
+      delete toPersist.quizScheduleDays;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersist));
     } catch (e) {}
   }
 
-  function initQuizScheduleCalendar() {
-    if (state.quizScheduleDays && state.quizScheduleDays.length > 0) return;
-    const baseTopics = [
-      'Persamaan Dasar & Bukti Transaksi',
-      'Jurnal Umum & Buku Besar 4 Kolom',
-      'Ayat Jurnal Penyesuaian (AJP) Jasa',
-      'Siklus Dagang & Termin 2/10, n/30',
-      'Rekonsiliasi Bank & Kas Kecil',
-      'PPh Pasal 21 & PPN 11%',
-      'Harga Pokok Produksi (Manufaktur)',
-      'Penyusutan Aset Tetap (DDB & JAT)',
-      'Akuntansi Pemerintah SKPD & PPKD',
-      'LKS HOTS: Arus Kas & Koreksi Fiskal'
-    ];
-    const schedule = [];
-    for (let i = 0; i < 14; i++) {
-      const d = new Date(Date.UTC(2026, 10, 14 + i));
-      const dateStr = d.toISOString().slice(0, 10);
-      schedule.push({
-        date: dateStr,
-        package_code: `PAKET-AKL-${dateStr.replace(/-/g, '')}`,
-        title: `Paket Harian #${i + 1}: ${baseTopics[i % baseTopics.length]}`,
-        duration_minutes: 15,
-        question_count: 10,
-        status: i === 0 ? 'ACTIVE_TODAY' : (i < 5 ? 'SCHEDULED' : 'DRAFT')
-      });
-    }
-    state.quizScheduleDays = schedule;
+  function formatQuizDurationLabel(durationSeconds) {
+    const sec = Math.max(0, Math.round(Number(durationSeconds || 0)));
+    if (sec <= 0) return '–';
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    if (rem === 0) return `${mins} Menit`;
+    return `${mins} Menit ${rem} Detik`;
+  }
+
+  function formatQuizTimerClock(durationSeconds) {
+    const sec = Math.max(0, Math.round(Number(durationSeconds || 0)));
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
   }
 
   // ==========================================================================
@@ -473,6 +476,16 @@ const App = (() => {
       localStorage.removeItem('club_akl_login_intent');
       state.currentUser = null;
       state.currentView = 'beranda';
+      adminStudents = [];
+      adminQuizStatus = {
+        loaded: false,
+        isLoading: false,
+        error: '',
+        questionBankCount: 0,
+        totalQuizzesCount: 0,
+        quizzes: [],
+        lastUpdatedAt: null
+      };
       updateBrowserUrlForView('beranda', true);
       saveState();
       renderAll();
@@ -528,6 +541,9 @@ const App = (() => {
     }
     if (view === 'admin' && state.adminTab === 'rbac') {
       fetchAdminStudentsFromSupabase();
+    }
+    if (view === 'admin' && state.adminTab === 'schedule') {
+      fetchAdminQuizStatusFromSupabase();
     }
     state.currentView = view;
     updateBrowserUrlForView(view, false);
@@ -832,7 +848,7 @@ const App = (() => {
                 ${quizDoneToday ? 'KUIS HARIAN SELESAI DIKERJAKAN' : 'KUIS HARIAN AKTIF'}
               </span>
               <span class="tabular-nums" style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; color: var(--text-secondary);">
-                ID: ${quizPkg.package_code} • Durasi 15 Menit
+                ID: ${escapeHtml(quizPkg.package_code)} • Durasi ${formatQuizDurationLabel(quizPkg.duration_seconds || 900)}
               </span>
             </div>
 
@@ -1736,10 +1752,11 @@ const App = (() => {
       showToast(payload?.message || 'Gagal memuat soal kuis harian dari server.');
       return;
     }
+    const activeDurSec = Number(payload.package?.duration_seconds || window.CLUB_AKL_DATA.dailyQuizPackage?.duration_seconds || 900);
     showToast(
       payload.status === 'submitted'
         ? 'Anda sudah menyelesaikan Kuis Harian hari ini (1x per hari WIB). Menampilkan pembahasan.'
-        : 'Kuis Harian dimulai! Timer 15 menit dikunci berdasarkan waktu server Asia/Jakarta (WIB).'
+        : `Kuis Harian dimulai! Timer ${formatQuizDurationLabel(activeDurSec)} dikunci berdasarkan waktu server Asia/Jakarta (WIB).`
     );
   }
 
@@ -2231,7 +2248,7 @@ const App = (() => {
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.75rem; color: var(--text-secondary);">Strict Server Timer</div>
-              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">${durMin} Menit (${durSec} Detik)</div>
+              <div class="tabular-nums" style="font-size: 1.15rem; font-weight: 800; margin-top: 2px;">${formatQuizDurationLabel(durSec)} (${durSec} Detik)</div>
             </div>
             <div style="background: var(--bg-subtle); padding: 14px; border-radius: 10px; border: 1px solid var(--border-color);">
               <div style="font-size: 0.75rem; color: var(--text-secondary);">Batas Percobaan</div>
@@ -2261,7 +2278,7 @@ const App = (() => {
               ${
                 isMentor
                   ? `<button type="button" class="btn btn-amber btn-lg" onclick="App.startDailyQuiz(true)">Mulai Mode Preview (Admin)</button>`
-                  : `<button type="button" class="btn btn-primary btn-lg" onclick="App.startDailyQuiz(false)">Mulai Kuis Harian Sekarang (15:00)</button>`
+                  : `<button type="button" class="btn btn-primary btn-lg" onclick="App.startDailyQuiz(false)">Mulai Kuis Harian Sekarang (${formatQuizTimerClock(durSec)})</button>`
               }
             </div>
           </div>
@@ -3098,7 +3115,7 @@ const App = (() => {
             1. Upload Soal PDF / Dokumen
           </button>
           <button type="button" class="role-switch-btn ${state.adminTab === 'schedule' ? 'active' : ''}" onclick="App.setAdminTab('schedule')">
-            2. Kalender Kuis Harian
+            2. Status &amp; Riwayat Kuis Harian
           </button>
           <button type="button" class="role-switch-btn ${state.adminTab === 'modules' ? 'active' : ''}" onclick="App.setAdminTab('modules')">
             3. Kelola Modul PDF &amp; Video
@@ -3121,6 +3138,8 @@ const App = (() => {
     saveState();
     if (tab === 'rbac') {
       fetchAdminStudentsFromSupabase();
+    } else if (tab === 'schedule') {
+      fetchAdminQuizStatusFromSupabase();
     }
     renderAll();
   }
@@ -3833,96 +3852,228 @@ const App = (() => {
     }
   }
 
-  // TAB 2: PENJADWALAN PAKET KUIS HARIAN (FR-CMS-04)
+  // TAB 2: STATUS & RIWAYAT KUIS HARIAN (HANYA BACA DARI DATABASE SERVER)
+  async function fetchAdminQuizStatusFromSupabase() {
+    if (!supabaseClient || !state.currentUser || state.currentUser.role !== 'admin') return;
+    adminQuizStatus = {
+      ...adminQuizStatus,
+      isLoading: true,
+      error: ''
+    };
+    renderAll();
+
+    try {
+      // 1. Hitung total bank soal harian dengan HEAD exact count (tidak pernah terpotong batas baris PostgREST)
+      const { count: bankCount, error: bankErr } = await supabaseClient
+        .from('question_bank')
+        .select('id', { count: 'exact', head: true });
+      if (bankErr) {
+        throw new Error(`Gagal menghitung jumlah soal di question_bank: ${bankErr.message}`);
+      }
+
+      // 2. Muat seluruh paket daily_quizzes secara berhalaman (.range) + embedded exact count soal & peserta
+      const PAGE_SIZE = 200;
+      const allQuizzes = [];
+      let totalQuizzesCount = 0;
+      let offset = 0;
+
+      while (true) {
+        const { data: pageRows, count: totalCount, error: quizErr } = await supabaseClient
+          .from('daily_quizzes')
+          .select(
+            'id, package_code, quiz_date, title, duration_seconds, is_active, daily_quiz_items(count), quiz_attempts(count)',
+            { count: 'exact' }
+          )
+          .order('quiz_date', { ascending: false })
+          .range(offset, offset + PAGE_SIZE - 1);
+
+        if (quizErr) {
+          throw new Error(`Gagal memuat riwayat paket kuis harian: ${quizErr.message}`);
+        }
+
+        if (typeof totalCount === 'number') {
+          totalQuizzesCount = totalCount;
+        }
+        if (!Array.isArray(pageRows) || pageRows.length === 0) break;
+
+        pageRows.forEach((row) => {
+          const itemCount = Array.isArray(row.daily_quiz_items)
+            ? Number(row.daily_quiz_items[0]?.count ?? 0)
+            : Number(row.daily_quiz_items?.count ?? 0);
+          const participantCount = Array.isArray(row.quiz_attempts)
+            ? Number(row.quiz_attempts[0]?.count ?? 0)
+            : Number(row.quiz_attempts?.count ?? 0);
+          allQuizzes.push({
+            id: row.id,
+            package_code: row.package_code || '',
+            quiz_date: row.quiz_date || '',
+            title: row.title || '',
+            duration_seconds: Number(row.duration_seconds || 0),
+            is_active: Boolean(row.is_active),
+            question_count: itemCount,
+            participant_count: participantCount
+          });
+        });
+
+        if (pageRows.length < PAGE_SIZE || (totalQuizzesCount > 0 && allQuizzes.length >= totalQuizzesCount)) {
+          break;
+        }
+        offset += PAGE_SIZE;
+      }
+
+      adminQuizStatus = {
+        loaded: true,
+        isLoading: false,
+        error: '',
+        questionBankCount: Number(bankCount || 0),
+        totalQuizzesCount: totalQuizzesCount || allQuizzes.length,
+        quizzes: allQuizzes,
+        lastUpdatedAt: new Date().toISOString()
+      };
+    } catch (err) {
+      adminQuizStatus = {
+        ...adminQuizStatus,
+        loaded: true,
+        isLoading: false,
+        error: err instanceof Error ? err.message : 'Gagal memuat status & riwayat kuis harian dari server.'
+      };
+    }
+    renderAll();
+  }
+
   function renderAdminScheduleTab() {
+    if (!adminQuizStatus.loaded && !adminQuizStatus.isLoading && !adminQuizStatus.error && supabaseClient && state.currentUser?.role === 'admin') {
+      fetchAdminQuizStatusFromSupabase();
+    }
+
+    const wibToday = getWibDateIso();
+    const bankCount = Number(adminQuizStatus.questionBankCount || 0);
+    const isBankReady = bankCount >= 10;
+    const todayPkg = (adminQuizStatus.quizzes || []).find((q) => String(q.quiz_date).slice(0, 10) === wibToday) || null;
+
+    let bodyHtml = '';
+    if (adminQuizStatus.isLoading) {
+      bodyHtml = `
+        <div aria-busy="true" aria-label="Memuat status dan riwayat kuis harian" style="padding: 18px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px;">
+          <div style="font-weight: 700; font-size: 0.9rem; margin-bottom: 10px;">Memuat data asli dari database server...</div>
+          <div class="skeleton-line" style="width: 60%; height: 18px; margin-bottom: 10px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 42px; margin-bottom: 8px;"></div>
+          <div class="skeleton-line" style="width: 100%; height: 42px;"></div>
+        </div>
+      `;
+    } else if (adminQuizStatus.error) {
+      bodyHtml = `
+        <div role="alert" style="padding: 16px; background: var(--bg-subtle); border: 1px solid var(--accent-danger); border-radius: 10px;">
+          <div style="font-weight: 800; color: var(--accent-danger); margin-bottom: 6px;">Gagal Memuat Data Status &amp; Riwayat Kuis Harian</div>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 12px;">${escapeHtml(adminQuizStatus.error)}</p>
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.fetchAdminQuizStatusFromSupabase()">Coba Muat Ulang</button>
+        </div>
+      `;
+    } else {
+      const summaryHtml = `
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 18px;">
+          <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px;">
+            <div style="font-size: 0.74rem; color: var(--text-secondary);">Jumlah Bank Soal Kuis Harian</div>
+            <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; margin-top: 2px;">${formatNum(bankCount)} Soal</div>
+            <div style="margin-top: 6px;">
+              <span class="badge ${isBankReady ? 'badge-emerald' : 'badge-danger'}">
+                ${isBankReady ? 'SIAP (≥ 10 Soal)' : 'KURANG (< 10 Soal — Kuis Harian Ditolak)'}
+              </span>
+            </div>
+          </div>
+
+          <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px;">
+            <div style="font-size: 0.74rem; color: var(--text-secondary);">Total Paket Harian Terbentuk</div>
+            <div class="tabular-nums" style="font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; margin-top: 2px;">${formatNum(adminQuizStatus.totalQuizzesCount)} Paket</div>
+            <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 6px;">Rotasi otomatis server pada 00:00 WIB</div>
+          </div>
+
+          <div style="background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px;">
+            <div style="font-size: 0.74rem; color: var(--text-secondary);">Status Paket Hari Ini (${escapeHtml(wibToday)} WIB)</div>
+            <div style="font-weight: 800; font-size: 0.96rem; margin-top: 4px;">
+              ${
+                todayPkg
+                  ? `<span class="badge badge-emerald">TERBENTUK (${formatNum(todayPkg.question_count)} Soal • ${formatNum(todayPkg.participant_count)} Peserta)</span>`
+                  : `<span class="badge badge-monochrome">BELUM TERBENTUK (Menunggu Akses Pertama)</span>`
+              }
+            </div>
+            <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 6px;">
+              ${todayPkg ? `Kode: ${escapeHtml(todayPkg.package_code)}` : 'Paket dibuat otomatis saat siswa pertama membuka kuis hari ini.'}
+            </div>
+          </div>
+        </div>
+      `;
+
+      if (!adminQuizStatus.quizzes.length) {
+        bodyHtml = `
+          ${summaryHtml}
+          <div style="padding: 20px; background: var(--bg-subtle); border: 1px dashed var(--border-strong); border-radius: 10px; text-align: center;">
+            <div style="font-weight: 700; font-size: 0.94rem; margin-bottom: 4px;">Belum Ada Paket Kuis Harian di Database</div>
+            <p style="font-size: 0.82rem; color: var(--text-secondary);">
+              Paket harian akan otomatis dibentuk oleh server ketika bank soal memiliki minimal 10 soal dan ada pengguna yang membuka halaman Kuis Harian.
+            </p>
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          ${summaryHtml}
+          <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Riwayat Paket Kuis Harian">
+            <table class="journal-table tabular-nums">
+              <thead>
+                <tr>
+                  <th scope="col">Tanggal (WIB)</th>
+                  <th scope="col">Kode Paket</th>
+                  <th scope="col">Judul Paket Kuis Harian</th>
+                  <th scope="col">Durasi</th>
+                  <th scope="col">Jumlah Soal</th>
+                  <th scope="col">Jumlah Peserta</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${adminQuizStatus.quizzes
+                  .map((d) => {
+                    const isToday = String(d.quiz_date).slice(0, 10) === wibToday;
+                    const badgeClass = isToday ? 'badge-emerald' : d.is_active ? 'badge-monochrome' : 'badge-amber';
+                    const badgeLabel = isToday ? 'HARI INI' : d.is_active ? 'TERCATAT' : 'NONAKTIF';
+                    return `
+                      <tr>
+                        <th scope="row" style="font-weight: 700;">${escapeHtml(d.quiz_date)}</th>
+                        <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(d.package_code)}</td>
+                        <td>${escapeHtml(d.title)}</td>
+                        <td>${formatQuizDurationLabel(d.duration_seconds)}</td>
+                        <td>${formatNum(d.question_count)} Soal</td>
+                        <td>${formatNum(d.participant_count)} Peserta</td>
+                        <td><span class="badge ${badgeClass}">${badgeLabel}</span></td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+    }
+
     return `
       <div class="card" style="margin-bottom: 22px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-emerald">KALENDER KUIS HARIAN (FR-CMS-04)</span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Penjadwalan Paket Kuis Harian (Auto-Rotate 00:00 WIB)</h2>
+            <span class="badge badge-emerald">STATUS &amp; RIWAYAT KUIS HARIAN (HANYA BACA)</span>
+            <h2 style="font-size: 1.25rem; margin-top: 4px;">Status Bank Soal &amp; Riwayat Paket Kuis Harian</h2>
+            <p style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px;">
+              Paket kuis harian dibentuk otomatis oleh server pada 00:00 WIB dari <code>question_bank</code> (prioritas soal belum pernah dipakai, lalu terlama tidak dipakai).
+            </p>
           </div>
-          <button type="button" class="btn btn-primary" onclick="App.autoGenerateMixedQuizPackage()">
-            Auto-Generate 10 Soal Campuran (Jadwal Baru)
+          <button type="button" class="btn btn-outline btn-sm" onclick="App.fetchAdminQuizStatusFromSupabase()">
+            Muat Ulang Data
           </button>
         </div>
 
-        <div class="accounting-table-wrap overflow-x-auto" tabindex="0" role="region" aria-label="Tabel Jurnal Akuntansi">
-          <table class="journal-table tabular-nums">
-            <thead>
-              <tr>
-                <th>Tanggal (WIB)</th>
-                <th>Kode Paket</th>
-                <th>Judul Paket Kuis Harian</th>
-                <th>Durasi</th>
-                <th>Jumlah Soal</th>
-                <th>Status Publikasi</th>
-                <th>Aksi Admin</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${state.quizScheduleDays
-                .map(
-                  (d, idx) => `
-                <tr>
-                  <td style="font-weight: 700;">${escapeHtml(d.date)}</td>
-                  <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(d.package_code)}</td>
-                  <td>${escapeHtml(d.title)}</td>
-                  <td>${d.duration_minutes} Menit</td>
-                  <td>${d.question_count} Soal PG</td>
-                  <td>
-                    <span class="badge ${d.status === 'ACTIVE_TODAY' ? 'badge-emerald' : d.status === 'SCHEDULED' ? 'badge-amber' : 'badge-monochrome'}">
-                      ${d.status === 'ACTIVE_TODAY' ? 'AKTIF HARI INI' : d.status === 'SCHEDULED' ? 'TERJADWAL' : 'DRAFT'}
-                    </span>
-                  </td>
-                  <td>
-                    <button type="button" class="btn btn-subtle btn-sm" onclick="App.toggleScheduleDayStatus(${idx})">
-                      ${d.status === 'DRAFT' ? 'Publikasikan' : 'Ubah Durasi'}
-                    </button>
-                  </td>
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>
+        ${bodyHtml}
       </div>
     `;
-  }
-
-  function autoGenerateMixedQuizPackage() {
-    const nextIdx = state.quizScheduleDays.findIndex((d) => d.status === 'DRAFT');
-    if (nextIdx >= 0) {
-      state.quizScheduleDays[nextIdx].status = 'SCHEDULED';
-      state.quizScheduleDays[nextIdx].title += ' (Auto-Generated Campuran X/XI/XII/Lomba)';
-    } else {
-      state.quizScheduleDays.push({
-        date: '2026-11-28',
-        package_code: 'PAKET-AKL-20261128',
-        title: 'Paket Auto-Generate: Campuran Siklus Jasa, Dagang, Manufaktur & LKS',
-        duration_minutes: 15,
-        question_count: 10,
-        status: 'SCHEDULED'
-      });
-    }
-    saveState();
-    renderAll();
-    showToast('Berhasil meng-generate 10 soal campuran otomatis dari Bank Soal ke Kalender Kuis.');
-  }
-
-  function toggleScheduleDayStatus(idx) {
-    const item = state.quizScheduleDays[idx];
-    if (!item) return;
-    if (item.status === 'DRAFT') {
-      item.status = 'SCHEDULED';
-      showToast(`Paket ${item.package_code} berhasil dijadwalkan untuk aktif otomatis pukul 00:00 WIB.`);
-    } else {
-      item.duration_minutes = item.duration_minutes === 15 ? 20 : 15;
-      showToast(`Durasi paket ${item.package_code} diubah menjadi ${item.duration_minutes} menit.`);
-    }
-    saveState();
-    renderAll();
   }
 
   // TAB 3: MANAJEMEN BAB MATERI INTI (PDF & VIDEO PEMBAHASAN)
@@ -4497,6 +4648,10 @@ const App = (() => {
     closeModal();
     saveState();
     syncRouteFromLocation();
+    if (state.currentView === 'admin' && state.currentUser.role === 'admin') {
+      if (state.adminTab === 'rbac') fetchAdminStudentsFromSupabase();
+      if (state.adminTab === 'schedule') fetchAdminQuizStatusFromSupabase();
+    }
     renderAll();
 
     if (state.currentUser.role === 'student' && !state.currentUser.is_onboarded) {
@@ -5309,8 +5464,8 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     validateStagingQuestionsForPublish,
     getEffectiveActiveStreak,
     publishStagingToQuestionBank,
-    autoGenerateMixedQuizPackage,
-    toggleScheduleDayStatus,
+    fetchAdminQuizStatusFromSupabase,
+    formatQuizDurationLabel,
     deleteModuleAdmin,
     fetchAdminStudentsFromSupabase,
     adminToggleCompetitionTeam,
