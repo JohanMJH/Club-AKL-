@@ -95,15 +95,43 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
   const elements = new Map();
   const makeEl = (id = '') => {
     const attrs = new Map();
+    const listeners = new Map();
     const children = [];
+    let htmlContent = '';
+    const mockSubEls = new Map();
+    const ensureSubEl = (sel) => {
+      if (mockSubEls.has(sel)) return mockSubEls.get(sel);
+      const idMatch = sel.match(/^#([a-zA-Z0-9_-]+)$/);
+      if (!idMatch) return null;
+      const targetId = idMatch[1];
+      const tagRegex = new RegExp(`<([a-zA-Z0-9]+)[^>]*id="${targetId}"[^>]*>`, 'i');
+      const m = htmlContent.match(tagRegex);
+      if (!m) return null;
+      const sub = makeEl(targetId);
+      sub.tagName = m[1].toUpperCase();
+      sub.checked = /\bchecked\b/i.test(m[0]);
+      sub.disabled = /\bdisabled\b/i.test(m[0]);
+      mockSubEls.set(sel, sub);
+      return sub;
+    };
     const el = {
       id,
-      innerHTML: '',
+      get innerHTML() {
+        return htmlContent;
+      },
+      set innerHTML(val) {
+        htmlContent = String(val ?? '');
+        mockSubEls.clear();
+      },
       textContent: '',
       value: '',
       href: '',
       target: '',
       rel: '',
+      checked: false,
+      disabled: false,
+      open: false,
+      returnValue: '',
       clicked: false,
       removed: false,
       focused: false,
@@ -114,7 +142,24 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
       setAttribute: (k, v) => attrs.set(k, String(v)),
       getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
       removeAttribute: (k) => attrs.delete(k),
-      addEventListener: () => {},
+      addEventListener: (evt, fn) => {
+        if (!listeners.has(evt)) listeners.set(evt, []);
+        listeners.get(evt).push(fn);
+      },
+      dispatchEvent: (evt) => {
+        const type = typeof evt === 'string' ? evt : evt?.type;
+        const handlers = listeners.get(type) || [];
+        handlers.forEach((fn) => fn(typeof evt === 'string' ? { type, target: el } : evt));
+      },
+      querySelector: (sel) => ensureSubEl(sel),
+      showModal: () => {
+        el.open = true;
+      },
+      close: (val) => {
+        if (val !== undefined) el.returnValue = String(val);
+        el.open = false;
+        el.dispatchEvent('close');
+      },
       appendChild: (child) => children.push(child),
       click: () => {
         el.clicked = true;
@@ -124,6 +169,7 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
       },
       remove: () => {
         el.removed = true;
+        if (el.id && elements.get(el.id) === el) elements.delete(el.id);
       },
       scrollIntoView: () => {},
       closest: () => null,
@@ -131,6 +177,7 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
     return el;
   };
   const createdElements = [];
+  const appendedBodyEls = [];
   let createObjectUrlCalls = 0;
   const docListeners = new Map();
   const mainEl = makeEl('app-main-content');
@@ -187,7 +234,13 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
     },
     document: {
       documentElement: { setAttribute: () => {} },
-      body: { classList: { toggle: () => {} }, appendChild: () => {} },
+      body: {
+        classList: { toggle: () => {} },
+        appendChild: (child) => {
+          appendedBodyEls.push(child);
+          if (child && child.id) elements.set(child.id, child);
+        },
+      },
       getElementById: (id) => elements.get(id) || null,
       querySelectorAll: () => [],
       querySelector: () => null,
@@ -240,6 +293,7 @@ function loadAppHelpers({ initialStorage = {}, mockSupabaseClient = null, pathna
   app.__headerTitleEl = headerTitleEl;
   app.__docListeners = docListeners;
   app.__createdElements = createdElements;
+  app.__bodyAppended = appendedBodyEls;
   app.__getCreateObjectUrlCalls = () => createObjectUrlCalls;
   return app;
 }
@@ -755,11 +809,11 @@ try {
   const swSource = fs.readFileSync(path.join(REPO_ROOT, 'sw.js'), 'utf8');
   const indexHtmlSource = fs.readFileSync(path.join(REPO_ROOT, 'index.html'), 'utf8');
   check(
-    'Bagian C: Tidak ada lagi onclick/onchange yang menyisipkan data (${...}) di app.js & versi cache naik ke v9.3',
+    'Bagian C: Tidak ada lagi onclick/onchange yang menyisipkan data (${...}) di app.js & versi cache naik ke v9.4',
     remainingInlineDataHandlers.length === 0 &&
-      swSource.includes('club-akl-shell-v9.3') &&
-      indexHtmlSource.includes('./app.js?v=9.3') &&
-      appSource.includes('./sw.js?v=9.3'),
+      swSource.includes('club-akl-shell-v9.4') &&
+      indexHtmlSource.includes('./app.js?v=9.4') &&
+      appSource.includes('./sw.js?v=9.4'),
     `inlineHandlers=${remainingInlineDataHandlers.length}`
   );
 
@@ -1340,6 +1394,416 @@ try {
     `practiceBtns=${practiceBtnCount} pdfBtns=${materiPdfBtnCount}`
   );
 
+  // Uji Bagian 3: Peringkat & Panel Admin bersih, Lihat JSON dihapus, Reset Papan Peringkat terisolasi + konfirmasi wajib, dan audit teks terender bebas istilah teknis
+  const resetRpcCalls = [];
+  const sampleModulesUi3 = [
+    {
+      id: 'mod-ui3-1',
+      topic_id: 'bab-1',
+      track: 'kelas_x',
+      track_label: 'Bab 1',
+      chapter_order: 1,
+      title: 'Bab 1: Persamaan Dasar Akuntansi',
+      description: 'Pengantar Aset = Liabilitas + Ekuitas',
+      content_markdown: '## Konsep Inti\nDebit dan kredit harus seimbang.',
+      pdf_filename: 'Bab-1-Persamaan.pdf',
+      pdf_url: 'https://cdn.example.org/modul/bab-1.pdf',
+      youtube_video_id: 'dQw4w9WgXcQ',
+      video_chapters: [{ time: '00:45', seconds: 45, title: 'Konsep Aset', summary: 'Penjelasan aset lancar' }],
+      xp_reward: 20,
+      is_published: true,
+    },
+  ];
+  const sampleLeaderboardUi3 = [
+    {
+      id: '44444444-4444-4444-8444-444444444444',
+      full_name: 'Siswa UI Tiga',
+      email: 'siswa-ui3@example.invalid',
+      grade: 'XI',
+      nis: '250333',
+      is_competition_team: false,
+      weekly_xp: 260,
+      total_xp: 480,
+      current_streak: 3,
+      streak_freezes: 1,
+      avg_duration_sec: 410,
+    },
+  ];
+  const sampleQuizQuestionsUi3 = [
+    {
+      id: 'q-ui3-1',
+      number: 1,
+      topic_tag: 'Jurnal Umum',
+      question_text: 'Saldo normal akun Kas berada di sisi?',
+      options: { A: 'Debit', B: 'Kredit', C: 'Ekuitas', D: 'Pendapatan', E: 'Beban' },
+      correct_option: 'A',
+      explanation_text: 'Kas adalah aset lancar dengan saldo normal di sisi debit.',
+      journal_illustration: [{ date: '01 Nov', account: 'Kas', ref: '1-101', debit: '1.000.000', kredit: '—' }],
+    },
+  ];
+
+  const makeUi3MockClient = (role = 'admin') => {
+    const uid = role === 'admin' ? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3' : '44444444-4444-4444-8444-444444444444';
+    const uemail = role === 'admin' ? 'admin-ui3@example.invalid' : 'siswa-ui3@example.invalid';
+    return {
+      rpc: (fn, params) => {
+        if (fn === 'admin_reset_leaderboard') {
+          resetRpcCalls.push(params);
+          return Promise.resolve({ data: { affectedStudents: 3 }, error: null });
+        }
+        if (fn === 'get_leaderboard') {
+          return Promise.resolve({ data: sampleLeaderboardUi3, error: null });
+        }
+        if (fn === 'get_topic_practice_questions') {
+          return Promise.resolve({ data: sampleQuizQuestionsUi3, error: null });
+        }
+        return Promise.resolve({ data: null, error: null });
+      },
+      auth: {
+        getSession: () => Promise.resolve({ data: { session: { user: { id: uid, email: uemail } } } }),
+      },
+      from: (table) => ({
+        select: (_cols, opts) => {
+          if (table === 'question_bank' && opts?.head) {
+            return Promise.resolve({ count: 14, error: null });
+          }
+          if (table === 'daily_quizzes') {
+            return {
+              order: () => ({
+                range: () =>
+                  Promise.resolve({
+                    data: [
+                      {
+                        id: 'dq-ui3-1',
+                        package_code: 'PAKET-AKL-UI3',
+                        quiz_date: '2026-11-30',
+                        title: 'Kuis Harian Akuntansi',
+                        duration_seconds: 900,
+                        is_active: true,
+                        daily_quiz_items: [{ count: 10 }],
+                        quiz_attempts: [{ count: 5 }],
+                      },
+                    ],
+                    count: 1,
+                    error: null,
+                  }),
+              }),
+            };
+          }
+          if (table === 'users') {
+            return {
+              eq: (col, val) => {
+                if (col === 'role') {
+                  return { order: () => Promise.resolve({ data: sampleLeaderboardUi3, error: null }) };
+                }
+                return {
+                  maybeSingle: () =>
+                    Promise.resolve({
+                      data: {
+                        id: uid,
+                        email: uemail,
+                        full_name: role === 'admin' ? 'Admin UI Tiga' : 'Siswa UI Tiga',
+                        role,
+                        grade: 'XI',
+                        nis: '250333',
+                        is_onboarded: true,
+                        total_xp: 480,
+                        weekly_xp: 260,
+                        current_streak: 3,
+                        streak_freezes: 1,
+                        avg_duration_sec: 410,
+                      },
+                      error: null,
+                    }),
+                };
+              },
+            };
+          }
+          if (table === 'user_module_progress') return { eq: () => Promise.resolve({ data: [], error: null }) };
+          if (table === 'learning_modules') {
+            return { eq: () => ({ order: () => Promise.resolve({ data: sampleModulesUi3, error: null }) }) };
+          }
+          return Promise.resolve({ data: [], error: null });
+        },
+      }),
+    };
+  };
+
+  // Helper ekstraksi teks visual yang dirender (bukan source code / atribut / komentar HTML)
+  const extractVisibleText = (html) =>
+    String(html || '')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|datalist)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const renderedSnippets = [];
+  const captureView = (label, html) => renderedSnippets.push({ label, text: extractVisibleText(html) });
+
+  // 1) Guest + Login modals
+  captureView('guest-landing', guestHtml);
+  guestApp.openGoogleLoginModal('', 'student');
+  captureView('modal-login-student', guestApp.__modalEl.innerHTML);
+  guestApp.openGoogleLoginModal('', 'admin');
+  captureView('modal-login-admin', guestApp.__modalEl.innerHTML);
+
+  // 2) Student: Beranda (idle, in_progress, submitted), Materi (baca & video), Kuis (idle, in_progress, submitted + confirm modal), Peringkat, Profil, Onboarding, PWA
+  const stuUi3BaseUser = {
+    id: '44444444-4444-4444-8444-444444444444',
+    email: 'siswa-ui3@example.invalid',
+    full_name: 'Siswa UI Tiga',
+    role: 'student',
+    grade: 'XI',
+    nis: '250333',
+    is_onboarded: true,
+    total_xp: 480,
+    weekly_xp: 260,
+    current_streak: 3,
+    streak_freezes: 1,
+    avg_duration_sec: 410,
+  };
+  const stuIdleApp = loadAppHelpers({
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({ currentUser: stuUi3BaseUser, currentView: 'beranda' }),
+    },
+    mockSupabaseClient: makeUi3MockClient('student'),
+  });
+  stuIdleApp.__sandbox.window.CLUB_AKL_DATA.learningModules = sampleModulesUi3;
+  stuIdleApp.__sandbox.window.CLUB_AKL_DATA.leaderboardUsers = sampleLeaderboardUi3;
+  stuIdleApp.init();
+  await new Promise((r) => setTimeout(r, 15));
+  captureView('student-beranda-idle', stuIdleApp.__mainEl.innerHTML);
+  stuIdleApp.navigate('materi');
+  stuIdleApp.setStudyModeTab('baca');
+  captureView('student-materi-baca', stuIdleApp.__mainEl.innerHTML);
+  stuIdleApp.setStudyModeTab('video');
+  captureView('student-materi-video', stuIdleApp.__mainEl.innerHTML);
+  stuIdleApp.navigate('kuis');
+  captureView('student-kuis-idle', stuIdleApp.__mainEl.innerHTML);
+  stuIdleApp.navigate('peringkat');
+  captureView('student-peringkat', stuIdleApp.__mainEl.innerHTML);
+  stuIdleApp.navigate('profil');
+  captureView('student-profil', stuIdleApp.__mainEl.innerHTML);
+  stuIdleApp.openOnboardingModal();
+  captureView('modal-onboarding', stuIdleApp.__modalEl.innerHTML);
+  stuIdleApp.openPwaInstallModal();
+  captureView('modal-pwa', stuIdleApp.__modalEl.innerHTML);
+
+  // Student in_progress Beranda + Kuis aktif + modal konfirmasi kumpul
+  const stuProgApp = loadAppHelpers({
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: stuUi3BaseUser,
+        currentView: 'beranda',
+        quizSession: {
+          attemptId: 'att-ui3-prog',
+          status: 'in_progress',
+          startedAt: Date.now() - 120000,
+          expiresAt: Date.now() + 780000,
+          currentQuestionIdx: 0,
+          answers: {},
+          questions: sampleQuizQuestionsUi3,
+        },
+      }),
+    },
+  });
+  stuProgApp.__sandbox.window.CLUB_AKL_DATA.learningModules = sampleModulesUi3;
+  stuProgApp.__sandbox.window.CLUB_AKL_DATA.dailyQuizPackage.questions = sampleQuizQuestionsUi3;
+  stuProgApp.init();
+  const berandaInProgressHtml = stuProgApp.__mainEl.innerHTML;
+  captureView('student-beranda-in-progress', berandaInProgressHtml);
+  stuProgApp.navigate('kuis');
+  captureView('student-kuis-in-progress', stuProgApp.__mainEl.innerHTML);
+  stuProgApp.confirmSubmitQuizModal();
+  captureView('modal-confirm-submit-incomplete', stuProgApp.__modalEl.innerHTML);
+
+  // Student submitted Beranda + Kuis review
+  const stuSubApp = loadAppHelpers({
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: stuUi3BaseUser,
+        currentView: 'beranda',
+        quizSession: {
+          attemptId: 'att-ui3-sub',
+          status: 'submitted',
+          currentQuestionIdx: 0,
+          answers: { 'q-ui3-1': 'A' },
+          questions: sampleQuizQuestionsUi3,
+          result: {
+            score: 100,
+            correctCount: 1,
+            totalQuestions: 1,
+            answeredCount: 1,
+            durationSec: 120,
+            baseXp: 100,
+            accuracyXp: 15,
+            perfectBonus: 50,
+            speedBonus: 25,
+            totalXpEarned: 190,
+            streakEligible: true,
+            usedSavedDraft: false,
+            isMentorPreview: false,
+          },
+        },
+      }),
+    },
+  });
+  stuSubApp.__sandbox.window.CLUB_AKL_DATA.learningModules = sampleModulesUi3;
+  stuSubApp.__sandbox.window.CLUB_AKL_DATA.dailyQuizPackage.questions = sampleQuizQuestionsUi3;
+  stuSubApp.init();
+  captureView('student-beranda-submitted', stuSubApp.__mainEl.innerHTML);
+  stuSubApp.navigate('kuis');
+  captureView('student-kuis-submitted', stuSubApp.__mainEl.innerHTML);
+
+  // 3) Admin: Peringkat, Profil, Panel Admin Tab 1..4, Modal Tambah Bab, Modal Tabel, & Dialog Reset Papan Peringkat
+  const admUi3App = loadAppHelpers({
+    initialStorage: {
+      club_akl_tarcisius_prod_v3: JSON.stringify({
+        currentUser: {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+          email: 'admin-ui3@example.invalid',
+          full_name: 'Admin UI Tiga',
+          role: 'admin',
+          is_onboarded: true,
+        },
+        currentView: 'peringkat',
+      }),
+    },
+    mockSupabaseClient: makeUi3MockClient('admin'),
+  });
+  admUi3App.__sandbox.window.CLUB_AKL_DATA.learningModules = sampleModulesUi3;
+  admUi3App.__sandbox.window.CLUB_AKL_DATA.leaderboardUsers = sampleLeaderboardUi3;
+  admUi3App.init();
+  await new Promise((r) => setTimeout(r, 15));
+
+  admUi3App.navigate('peringkat');
+  const admPeringkatHtml = admUi3App.__mainEl.innerHTML;
+  captureView('admin-peringkat', admPeringkatHtml);
+
+  admUi3App.navigate('profil');
+  const admProfilHtml = admUi3App.__mainEl.innerHTML;
+  captureView('admin-profil', admProfilHtml);
+
+  admUi3App.navigate('admin');
+  admUi3App.setAdminTab('parser');
+  admUi3App.addManualStagingQuestion();
+  const admTab1Html = admUi3App.__mainEl.innerHTML;
+  captureView('admin-tab1-parser', admTab1Html);
+  admUi3App.openAttachTableModal(0);
+  captureView('modal-attach-table', admUi3App.__modalEl.innerHTML);
+
+  admUi3App.setAdminTab('schedule');
+  await new Promise((r) => setTimeout(r, 15));
+  captureView('admin-tab2-schedule', admUi3App.__mainEl.innerHTML);
+
+  admUi3App.setAdminTab('modules');
+  captureView('admin-tab3-modules', admUi3App.__mainEl.innerHTML);
+  admUi3App.openAddModuleModal();
+  captureView('modal-add-module', admUi3App.__modalEl.innerHTML);
+
+  admUi3App.setAdminTab('rbac');
+  await new Promise((r) => setTimeout(r, 15));
+  const admTab4Html = admUi3App.__mainEl.innerHTML;
+  captureView('admin-tab4-rbac', admTab4Html);
+
+  // Uji Dialog Reset Papan Peringkat: teks dampak akurat + checkbox wajib untuk KEDUA opsi (weekly & all)
+  admUi3App.openResetLeaderboardDialog();
+  const dlg1 = admUi3App.__sandbox.document.getElementById('reset-leaderboard-dialog');
+  const dlg1Html = dlg1?.innerHTML || '';
+  captureView('dialog-reset-leaderboard', dlg1Html);
+  const dlg1Check = dlg1?.querySelector('#reset-lb-confirm-check');
+  const dlg1Weekly = dlg1?.querySelector('#reset-lb-btn-weekly');
+  const dlg1All = dlg1?.querySelector('#reset-lb-btn-all');
+  const initiallyDisabledBoth = dlg1Weekly?.disabled === true && dlg1All?.disabled === true;
+  // Tutup paksa dengan returnValue='all' saat checkbox BELUM dicentang -> tidak boleh memanggil RPC!
+  dlg1?.close('all');
+  await new Promise((r) => setTimeout(r, 10));
+  const blockedWithoutCheckbox = resetRpcCalls.length === 0 && dlg1?.returnValue === '';
+
+  // Buka lagi, centang checkbox -> KEDUA tombol aktif, lalu pilih 'weekly'
+  admUi3App.openResetLeaderboardDialog();
+  const dlg2 = admUi3App.__sandbox.document.getElementById('reset-leaderboard-dialog');
+  const dlg2Check = dlg2?.querySelector('#reset-lb-confirm-check');
+  const dlg2Weekly = dlg2?.querySelector('#reset-lb-btn-weekly');
+  const dlg2All = dlg2?.querySelector('#reset-lb-btn-all');
+  dlg2Check.checked = true;
+  dlg2Check.dispatchEvent('change');
+  const enabledBothAfterCheck = dlg2Weekly?.disabled === false && dlg2All?.disabled === false;
+  dlg2.close('weekly');
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Buka lagi, centang checkbox, lalu pilih 'all'
+  admUi3App.openResetLeaderboardDialog();
+  const dlg3 = admUi3App.__sandbox.document.getElementById('reset-leaderboard-dialog');
+  const dlg3Check = dlg3?.querySelector('#reset-lb-confirm-check');
+  dlg3Check.checked = true;
+  dlg3Check.dispatchEvent('change');
+  dlg3.close('all');
+  await new Promise((r) => setTimeout(r, 15));
+
+  check(
+    'UI Bersih (Bagian 3 — Peringkat, Admin & Reset Papan Peringkat): Lihat JSON dihapus, Reset terisolasi di Tab 4, dampak weekly/all + XP bab akurat, dan checkbox wajib mengaktifkan kedua opsi',
+    !appSource.includes('openRawJsonPreviewModal') &&
+      !admTab1Html.includes('Lihat JSON') &&
+      !admPeringkatHtml.includes('Reset Papan Peringkat') &&
+      !admPeringkatHtml.includes('openResetLeaderboardDialog') &&
+      !admProfilHtml.includes('Reset Papan Peringkat') &&
+      admTab4Html.includes('danger-zone-box') &&
+      admTab4Html.includes('Tindakan Sensitif: Reset Papan Peringkat') &&
+      admTab4Html.includes('openResetLeaderboardDialog()') &&
+      berandaInProgressHtml.includes('Lanjutkan Kuis Hari Ini') &&
+      berandaInProgressHtml.includes('data-wib-reset-countdown') &&
+      dlg1Html.includes('hanya mengubah <strong>XP mingguan</strong> seluruh siswa menjadi 0') &&
+      dlg1Html.includes('XP bab materi yang sudah pernah selesai tidak bisa diklaim ulang') &&
+      dlg1Html.includes('autofocus') &&
+      initiallyDisabledBoth &&
+      blockedWithoutCheckbox &&
+      enabledBothAfterCheck &&
+      resetRpcCalls.length === 2 &&
+      resetRpcCalls[0]?.p_scope === 'weekly' &&
+      resetRpcCalls[1]?.p_scope === 'all',
+    `initDis=${initiallyDisabledBoth} blocked=${blockedWithoutCheckbox} enabled=${enabledBothAfterCheck} rpcCalls=${JSON.stringify(resetRpcCalls)}`
+  );
+
+  // Audit istilah teknis pada TEKS TERENDER (bukan source code!) di seluruh tampilan & modal
+  const bannedVisiblePatterns = [
+    { name: 'expires_at', re: /expires_at/i },
+    { name: 'correct_option', re: /correct_option/i },
+    { name: 'question_bank', re: /question_bank/i },
+    { name: 'practice_questions', re: /practice_questions/i },
+    { name: 'RPC', re: /\bRPC\b/ },
+    { name: 'RLS', re: /\bRLS\b/ },
+    { name: 'ID Paket', re: /ID\s*:?\s*Paket/i },
+    { name: 'ID: PAKET-', re: /ID:\s*PAKET-/i },
+    { name: 'Strict Server Timer', re: /Strict Server Timer/i },
+    { name: 'Retensi', re: /\bRetensi\b/i },
+    { name: 'Multi-Document Parser', re: /Multi-Document Parser/i },
+    { name: 'FR-*', re: /\bFR-(?:AUTH|QUIZ|CMS|LEARN|GAMIF)/i },
+    { name: 'PRD BAB', re: /\bPRD\s+BAB\b/i },
+    { name: 'HTTP 403', re: /HTTP\s+403/i },
+    { name: 'Lihat JSON', re: /Lihat\s+JSON/i },
+    { name: 'Simulasikan Sinyal', re: /Simulasikan\s+Sinyal/i },
+  ];
+  const visibleJargonHits = [];
+  for (const snap of renderedSnippets) {
+    for (const pat of bannedVisiblePatterns) {
+      if (pat.re.test(snap.text)) {
+        visibleJargonHits.push(`${snap.label}:${pat.name}`);
+      }
+    }
+  }
+  check(
+    `UI Bersih (Audit Teks Terender): 0 istilah teknis muncul di teks visual pada seluruh ${renderedSnippets.length} tampilan & modal`,
+    renderedSnippets.length >= 20 && visibleJargonHits.length === 0,
+    `hits=${JSON.stringify(visibleJargonHits)}`
+  );
+
   const parsedNoKey = AppHelpers.parseRawDocumentTextToQuestions(
     '1. Akun kas bersaldo normal di sisi?\nA. Debit\nB. Kredit\nC. Neraca\nD. Beban\nE. Modal',
     'Latihan.txt'
@@ -1844,6 +2308,7 @@ try {
   try {
     psql(`
       DELETE FROM auth.users WHERE email IN ('${adminEmail}','${stu1Email}','${stu2Email}','${stu3Email}','${stu4Email}','admin-local@example.invalid','siswa-local@example.invalid');
+      DELETE FROM public.users WHERE email IN ('${adminEmail}','${stu1Email}','${stu2Email}','${stu3Email}','${stu4Email}','admin-local@example.invalid','siswa-local@example.invalid');
       DELETE FROM private.admin_emails WHERE email IN ('${adminEmail}','admin-local@example.invalid');
       DELETE FROM public.quiz_attempts;
       DELETE FROM public.daily_quiz_items;

@@ -328,7 +328,7 @@ const App = (() => {
     // Register Service Worker for PWA (App Shell + Stale-While-Revalidate Offline)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       navigator.serviceWorker
-        .register('./sw.js?v=9.3', { updateViaCache: 'none' })
+        .register('./sw.js?v=9.4', { updateViaCache: 'none' })
         .then((reg) => reg.update())
         .catch(() => {});
     }
@@ -1045,7 +1045,7 @@ const App = (() => {
         `
               : `
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-            <div style="min-width: 0; flex: 1;">
+            <div style="min-width: 0; flex: 1 1 240px;">
               <div style="font-weight: 800; font-size: 0.98rem; margin-bottom: 3px;">${escapeHtml(formatChapterTitle(nextChapter))}</div>
               <p style="font-size: 0.84rem; color: var(--text-secondary);">${escapeHtml(nextChapter.description || '')}</p>
             </div>
@@ -2741,14 +2741,13 @@ const App = (() => {
     const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean); // #2, #1, #3
 
     return `
-      <!-- Header & Filter Mode Leaderboard -->
+      <!-- Header & Filter Papan Peringkat -->
       <div class="card" style="margin-bottom: 22px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
           <div>
-            <span class="badge badge-amber">KOMPETISI AKUNTANSI SMK PL TARCISIUS</span>
-            <h1 style="font-size: 1.5rem; margin-top: 4px;">Papan Peringkat (Leaderboard) &amp; Daily Streak</h1>
+            <h1 style="font-size: 1.48rem; margin-bottom: 4px;">Papan Peringkat</h1>
             <p style="font-size: 0.84rem; color: var(--text-secondary);">
-              Peringkat Mingguan di-reset otomatis setiap <strong>Senin 00:00 WIB</strong>. Jika jumlah XP seri, peringkat lebih tinggi ditentukan oleh rata-rata waktu kuis tercepat.
+              Peringkat mingguan direset otomatis setiap <strong>Senin pukul 00:00 WIB</strong>. Jika XP sama, peringkat lebih tinggi diberikan pada rata-rata waktu kuis tercepat.
             </p>
           </div>
 
@@ -2759,14 +2758,9 @@ const App = (() => {
                 Mingguan (Reset Senin 00:00)
               </button>
               <button type="button" class="role-switch-btn ${state.leaderboardPeriod === 'all_time' ? 'active' : ''}" onclick="App.setLeaderboardFilter('all_time', null)">
-                Sepanjang Waktu (All-Time XP)
+                Sepanjang Waktu
               </button>
             </div>
-            ${
-              isAdminUser
-                ? `<button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">Reset Papan Peringkat</button>`
-                : ''
-            }
           </div>
         </div>
 
@@ -2777,7 +2771,7 @@ const App = (() => {
             { key: 'X', label: 'Kelas X' },
             { key: 'XI', label: 'Kelas XI' },
             { key: 'XII', label: 'Kelas XII' },
-            { key: 'LOMBA', label: 'Khusus Tim Lomba (LKS/Olimpiade)' }
+            { key: 'LOMBA', label: 'Tim Lomba (LKS/Olimpiade)' }
           ]
             .map(
               (f) => `
@@ -2823,10 +2817,10 @@ const App = (() => {
               <tr>
                 <th>Peringkat</th>
                 <th>Nama Siswa</th>
-                <th>Kelas &amp; Kategori</th>
-                <th>Daily Streak</th>
-                <th>Rata-Rata Waktu Kuis (Tie-Breaker)</th>
-                <th style="text-align: right;">${state.leaderboardPeriod === 'weekly' ? 'XP Minggu Ini' : 'Total XP All-Time'}</th>
+                <th>Kelas</th>
+                <th>Streak Harian</th>
+                <th>Rata-Rata Waktu</th>
+                <th style="text-align: right;">${state.leaderboardPeriod === 'weekly' ? 'XP Minggu Ini' : 'Total XP'}</th>
               </tr>
             </thead>
             <tbody>
@@ -2877,7 +2871,7 @@ const App = (() => {
 
   function openResetLeaderboardDialog() {
     if (!state.currentUser || state.currentUser.role !== 'admin') {
-      showToast('HTTP 403 Forbidden: Hanya Admin yang dapat mereset Papan Peringkat.');
+      showToast('Hanya Admin yang dapat mereset Papan Peringkat.');
       return;
     }
 
@@ -2891,17 +2885,25 @@ const App = (() => {
     dialog.setAttribute('aria-labelledby', 'reset-lb-title');
 
     dialog.innerHTML = `
-      <span class="badge badge-danger" style="margin-bottom: 8px;">KONFIRMASI TINDAKAN ADMIN</span>
-      <h1 id="reset-lb-title" style="font-size: 1.25rem; margin-bottom: 8px;">Reset Papan Peringkat Siswa?</h1>
-      <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 18px;">
-        Pilih cakupan reset yang ingin Anda jalankan di database server. Tindakan ini diproteksi oleh verifikasi peran Admin di server PostgreSQL:
+      <span class="badge badge-danger" style="margin-bottom: 8px;">Tindakan Sensitif</span>
+      <h1 id="reset-lb-title" style="font-size: 1.22rem; margin-bottom: 8px;">Reset Papan Peringkat Siswa?</h1>
+      <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 12px;">
+        Tindakan ini langsung mengubah data peringkat seluruh siswa dan tidak dapat dibatalkan. Pahami dampak tiap pilihan sebelum melanjutkan:
       </p>
+      <ul style="font-size: 0.82rem; color: var(--text-secondary); padding-left: 18px; margin-bottom: 14px; line-height: 1.55;">
+        <li><strong>Reset Mingguan:</strong> hanya mengubah <strong>XP mingguan</strong> seluruh siswa menjadi 0. Total XP, streak, Streak Freeze, rata-rata waktu kuis, dan riwayat bab tidak berubah.</li>
+        <li><strong>Reset Total:</strong> mengubah <strong>Total XP, XP mingguan, streak aktif, streak terpanjang, Streak Freeze, dan rata-rata waktu kuis</strong> seluruh siswa menjadi 0 serta mengosongkan tanggal kuis terakhir. Riwayat penyelesaian bab tidak dihapus, sehingga <strong>XP bab materi yang sudah pernah selesai tidak bisa diklaim ulang</strong>.</li>
+      </ul>
+      <label for="reset-lb-confirm-check" style="display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--bg-subtle); border: 1px solid var(--border-color); font-size: 0.82rem; margin-bottom: 14px; cursor: pointer;">
+        <input type="checkbox" id="reset-lb-confirm-check" style="margin-top: 2px; width: 16px; height: 16px; flex-shrink: 0;" />
+        <span>Saya memahami dampak pilihan reset ini tidak dapat dibatalkan, termasuk XP bab materi yang sudah selesai tidak bisa diklaim ulang.</span>
+      </label>
       <form method="dialog" style="display: flex; flex-direction: column; gap: 10px;">
-        <button type="submit" value="weekly" class="btn btn-outline" style="width: 100%; justify-content: center;">
-          Reset XP Mingguan Saja (Weekly XP → 0)
+        <button type="submit" id="reset-lb-btn-weekly" value="weekly" class="btn btn-outline" style="width: 100%; justify-content: center;" disabled>
+          Reset XP Mingguan Saja
         </button>
-        <button type="submit" value="all" class="btn btn-danger" style="width: 100%; justify-content: center;">
-          Reset Total Seluruh XP &amp; Streak Peringkat ke 0
+        <button type="submit" id="reset-lb-btn-all" value="all" class="btn btn-danger" style="width: 100%; justify-content: center;" disabled>
+          Reset Total XP &amp; Streak Peringkat
         </button>
         <button type="submit" value="cancel" autofocus class="btn btn-subtle" style="width: 100%; justify-content: center;">
           Batal
@@ -2909,16 +2911,29 @@ const App = (() => {
       </form>
     `;
 
+    const confirmCheck = typeof dialog.querySelector === 'function' ? dialog.querySelector('#reset-lb-confirm-check') : null;
+    const weeklyBtn = typeof dialog.querySelector === 'function' ? dialog.querySelector('#reset-lb-btn-weekly') : null;
+    const allBtn = typeof dialog.querySelector === 'function' ? dialog.querySelector('#reset-lb-btn-all') : null;
+    const syncButtons = () => {
+      const enabled = Boolean(confirmCheck && confirmCheck.checked);
+      if (weeklyBtn) weeklyBtn.disabled = !enabled;
+      if (allBtn) allBtn.disabled = !enabled;
+    };
+    if (confirmCheck && typeof confirmCheck.addEventListener === 'function') {
+      confirmCheck.addEventListener('change', syncButtons);
+    }
+
     dialog.addEventListener('close', async () => {
       const action = dialog.returnValue;
       dialog.returnValue = '';
+      const isConfirmed = Boolean(confirmCheck && confirmCheck.checked);
       dialog.remove();
-      if (action === 'weekly' || action === 'all') {
+      if ((action === 'weekly' || action === 'all') && isConfirmed) {
         await executeAdminResetLeaderboard(action);
       }
     });
 
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
+    if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
       const outside = (e) => {
         const r = dialog.getBoundingClientRect();
         return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
@@ -2933,12 +2948,12 @@ const App = (() => {
     }
 
     document.body.appendChild(dialog);
-    dialog.showModal();
+    if (typeof dialog.showModal === 'function') dialog.showModal();
   }
 
   async function executeAdminResetLeaderboard(scope = 'all') {
     if (!supabaseClient || !state.currentUser || state.currentUser.role !== 'admin') {
-      showToast('HTTP 403 Forbidden: Hanya Admin yang diizinkan mereset Papan Peringkat.');
+      showToast('Hanya Admin yang diizinkan mereset Papan Peringkat.');
       return;
     }
 
@@ -2947,7 +2962,7 @@ const App = (() => {
         p_scope: scope
       });
       if (error) {
-        showToast(`HTTP 403 Forbidden: Gagal mereset peringkat (${error.message}).`);
+        showToast(`Gagal mereset papan peringkat: ${error.message}`);
         return;
       }
 
@@ -3033,33 +3048,28 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // 6. ADMIN CMS DASHBOARD & MULTI-DOCUMENT QUESTION PARSER (PRD BAB 3.5)
+  // 6. PANEL ADMIN
   // ==========================================================================
   function renderAdminCmsView() {
-    const isSuperAdmin = state.currentUser && state.currentUser.role === 'admin';
-
     return `
-      <!-- Header Admin CMS -->
+      <!-- Header Panel Admin -->
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px;">
         <div>
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-            <span class="badge badge-amber">ADMIN CMS PORTAL</span>
-          </div>
-          <h1 style="font-size: 1.5rem;">Manajemen Materi, Penjadwalan Kuis &amp; Upload Bank Soal</h1>
+          <h1 style="font-size: 1.48rem;">Kelola Soal, Kuis, Materi &amp; Siswa</h1>
         </div>
 
         <div class="role-switch-group" style="padding: 4px;">
           <button type="button" class="role-switch-btn ${state.adminTab === 'parser' ? 'active' : ''}" onclick="App.setAdminTab('parser')">
-            1. Upload Soal PDF / Dokumen
+            1. Unggah Soal
           </button>
           <button type="button" class="role-switch-btn ${state.adminTab === 'schedule' ? 'active' : ''}" onclick="App.setAdminTab('schedule')">
-            2. Status &amp; Riwayat Kuis Harian
+            2. Status &amp; Riwayat Kuis
           </button>
           <button type="button" class="role-switch-btn ${state.adminTab === 'modules' ? 'active' : ''}" onclick="App.setAdminTab('modules')">
-            3. Kelola Modul PDF &amp; Video
+            3. Kelola Materi
           </button>
           <button type="button" class="role-switch-btn ${state.adminTab === 'rbac' ? 'active' : ''}" onclick="App.setAdminTab('rbac')">
-            4. Keamanan Admin &amp; Siswa (${isSuperAdmin ? 'Admin Utama' : 'Read-Only'})
+            4. Pengaturan &amp; Siswa
           </button>
         </div>
       </div>
@@ -3082,18 +3092,18 @@ const App = (() => {
     renderAll();
   }
 
-  // TAB 1: UPLOAD & EKSTRAKSI SOAL DARI FILE PDF / DOCX / TXT / JSON
+  // TAB 1: UNGGAH & TINJAU SOAL DARI DOKUMEN ATAU INPUT MANUAL
   function renderAdminParserTab() {
     const steps = [
-      { num: 1, title: '1. Upload File PDF / Dokumen', desc: 'Pilih file PDF (.pdf), Word (.docx), atau Teks (.txt/.json) maks 15 MB' },
-      { num: 2, title: '2. Ekstraksi Teks Halaman', desc: 'Membaca isi halaman dokumen secara langsung di browser' },
-      { num: 3, title: '3. Pemetaan Soal & Opsi A–E', desc: 'Memisahkan butir soal, pilihan ganda A–E, kunci & pembahasan' },
-      { num: 4, title: '4. Review & Edit Staging', desc: 'Periksa, lengkapi, atau sisipkan tabel akuntansi sebelum rilis' },
-      { num: 5, title: '5. Publikasikan ke Bank Soal', desc: 'Simpan ke daftar soal aktif untuk Kuis Harian' }
+      { num: 1, title: '1. Pilih Dokumen Soal', desc: 'Pilih file PDF (.pdf), Word (.docx), atau teks (.txt/.json) maks. 15 MB' },
+      { num: 2, title: '2. Baca Isi Dokumen', desc: 'Membaca isi dokumen langsung di browser' },
+      { num: 3, title: '3. Pisahkan Soal & Opsi', desc: 'Memisahkan pertanyaan, pilihan A–E, kunci, dan pembahasan' },
+      { num: 4, title: '4. Tinjau & Sunting', desc: 'Periksa kunci jawaban atau sisipkan tabel akuntansi' },
+      { num: 5, title: '5. Publikasikan', desc: 'Simpan ke Bank Soal Kuis Harian atau Latihan Bab' }
     ];
 
     return `
-      <!-- 5-Step Pipeline Visual -->
+      <!-- Alur 5 Langkah -->
       <div class="pipeline-stepper">
         ${steps
           .map(
@@ -3109,29 +3119,29 @@ const App = (() => {
           .join('')}
       </div>
 
-      <!-- Dropzone Upload Dokumen Soal PDF / Word -->
+      <!-- Area Unggah Dokumen Soal -->
       <div class="card" style="margin-bottom: 22px;">
         <div class="dropzone-box" onclick="document.getElementById('admin-doc-file-input').click()">
           <input type="file" id="admin-doc-file-input" accept=".pdf,.docx,.txt,.csv,.json" style="display: none;" onchange="App.handleAdminFileUpload(event)" />
           <div style="display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 12px; background: var(--bg-surface); border: 1px solid var(--border-color); margin-bottom: 12px;">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           </div>
-          <h3 style="font-size: 1.08rem; margin-bottom: 6px;">Unggah File Soal PDF (.pdf) atau Dokumen (.docx / .txt / .json)</h3>
+          <h3 style="font-size: 1.08rem; margin-bottom: 6px;">Unggah Dokumen Soal (.pdf, .docx, .txt, .json)</h3>
           <p style="font-size: 0.84rem; color: var(--text-secondary); max-width: 620px; margin: 0 auto 16px;">
-            Klik area ini untuk memilih file soal dari perangkat Anda (maks. 15 MB). Sistem akan mengekstrak seluruh teks soal bernomor (<code>1.</code>, <code>2.</code>, dst.), opsi jawaban (<code>A.</code> s.d. <code>E.</code>), kunci jawaban (<code>Kunci:</code>), serta pembahasan langsung ke tabel review di bawah.
+            Pilih file soal dari perangkat Anda (maks. 15 MB). Teks soal bernomor (<code>1.</code>, <code>2.</code>, dst.), pilihan ganda (<code>A.</code>–<code>E.</code>), kunci (<code>Kunci:</code>), dan pembahasan akan ditampilkan untuk ditinjau terlebih dahulu.
           </p>
           <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;" onclick="event.stopPropagation()">
             <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('admin-doc-file-input').click()">
               Pilih File Soal (.pdf / .docx)
             </button>
             <button type="button" class="btn btn-outline btn-sm" onclick="App.addManualStagingQuestion()">
-              + Tambah Butir Soal Manual
+              + Tambah Soal Manual
             </button>
           </div>
         </div>
       </div>
 
-      <!-- Interactive Staging & Review Table (FR-CMS-03) -->
+      <!-- Daftar Tinjau Soal Sebelum Publikasi -->
       ${
         state.stagingQuestions.length > 0
           ? (() => {
@@ -3145,26 +3155,22 @@ const App = (() => {
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--border-color);">
                 <div>
                   <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
-                    <span class="badge badge-emerald">STAGING &amp; REVIEW TABLE</span>
                     <span class="badge badge-monochrome">${escapeHtml(state.activeBatchMeta?.file_name || 'Input Soal')}</span>
                     ${missingKeyCount > 0 ? `<span class="badge badge-danger">${missingKeyCount} Soal Belum Ada Kunci (Wajib Diisi)</span>` : ''}
                   </div>
-                  <h2 style="font-size: 1.22rem;">${state.stagingQuestions.length} Soal Siap Direview Sebelum Publikasi</h2>
+                  <h2 style="font-size: 1.2rem;">${state.stagingQuestions.length} Soal Siap Ditinjau Sebelum Publikasi</h2>
                   <p style="font-size: 0.8rem; color: var(--text-secondary);">
-                    Engine: <code>${escapeHtml(state.activeBatchMeta?.parser_engine || 'PDF.js Client Extractor')}</code> • Pilih tujuan bank soal dan pastikan seluruh soal memiliki kunci jawaban valid (A–E).
+                    Pilih tujuan bank soal dan pastikan seluruh soal memiliki kunci jawaban valid (A–E).
                   </p>
                 </div>
 
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                   <select class="form-select" style="width: auto; padding: 7px 12px; font-size: 0.82rem; font-weight: 700;" aria-label="Tujuan Bank Soal" onchange="App.setStagingTargetBank(this.value)">
-                    <option value="question_bank" ${targetBank === 'question_bank' ? 'selected' : ''}>Tujuan: Bank Soal Kuis Harian (question_bank)</option>
-                    <option value="practice_questions" ${targetBank === 'practice_questions' ? 'selected' : ''}>Tujuan: Latihan Bab Terpisah (practice_questions)</option>
+                    <option value="question_bank" ${targetBank === 'question_bank' ? 'selected' : ''}>Tujuan: Bank Soal Kuis Harian</option>
+                    <option value="practice_questions" ${targetBank === 'practice_questions' ? 'selected' : ''}>Tujuan: Bank Soal Latihan Bab</option>
                   </select>
                   <button type="button" class="btn btn-subtle btn-sm" onclick="App.addManualStagingQuestion()">
                     + Tambah Soal
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="App.openRawJsonPreviewModal()">
-                    { } Lihat JSON
                   </button>
                   <button type="button" class="btn btn-subtle btn-sm" onclick="App.clearStagingQuestions()">
                     Bersihkan Daftar
@@ -3196,7 +3202,7 @@ const App = (() => {
                         <option value="kelas_xii" ${sq.track === 'kelas_xii' ? 'selected' : ''}>Kelas XII</option>
                         <option value="lomba" ${sq.track === 'lomba' ? 'selected' : ''}>Tim Lomba LKS</option>
                       </select>
-                      <input type="text" list="staging-topic-id-list" class="form-input" style="width: 150px; padding: 5px 10px; font-size: 0.8rem; font-family: var(--font-mono);" value="${escapeHtml(sq.topic_id || '')}" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="topic_id" placeholder="${targetBank === 'practice_questions' ? 'topic_id wajib (bab-1)' : 'topic_id (opsional)'}" />
+                      <input type="text" list="staging-topic-id-list" class="form-input" style="width: 150px; padding: 5px 10px; font-size: 0.8rem; font-family: var(--font-mono);" value="${escapeHtml(sq.topic_id || '')}" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="topic_id" placeholder="${targetBank === 'practice_questions' ? 'Kode bab wajib (bab-1)' : 'Kode bab (opsional)'}" />
                       <input type="text" class="form-input" style="width: 220px; padding: 5px 10px; font-size: 0.8rem;" value="${escapeHtml(sq.topic_tag)}" data-change-action="update-staging-field" data-staging-idx="${idx}" data-field="topic_tag" placeholder="Label Topik Akuntansi" />
                     </div>
 
@@ -3584,7 +3590,7 @@ const App = (() => {
       state.stagingQuestions = extractedQuestions;
       saveState();
       renderAll();
-      showToast(`Berhasil mengekstrak ${extractedQuestions.length} soal dari "${file.name}" ke tabel Staging Review.`);
+      showToast(`Berhasil mengekstrak ${extractedQuestions.length} soal dari "${file.name}" ke daftar tinjau soal.`);
     } catch (err) {
       state.parserPipelineStep = 1;
       renderAll();
@@ -3642,7 +3648,7 @@ const App = (() => {
     state.parserPipelineStep = 1;
     saveState();
     renderAll();
-    showToast('Daftar Staging Review telah dibersihkan.');
+    showToast('Daftar tinjau soal telah dibersihkan.');
   }
 
   function setStagingTargetBank(target) {
@@ -3692,7 +3698,7 @@ const App = (() => {
   async function publishStagingToQuestionBank() {
     if (!state.stagingQuestions.length) return;
     if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
-      showToast('HTTP 403 Forbidden: Hanya akun Admin terautentikasi yang diizinkan mempublikasikan Bank Soal.');
+      showToast('Hanya Admin yang diizinkan mempublikasikan Bank Soal.');
       return;
     }
 
@@ -3723,7 +3729,7 @@ const App = (() => {
 
         const { error: pqErr } = await supabaseClient.from('practice_questions').insert(practiceRows);
         if (pqErr) {
-          showToast(`Gagal menyimpan ke practice_questions (${pqErr.message}).`);
+          showToast(`Gagal menyimpan soal latihan bab: ${pqErr.message}`);
           return;
         }
 
@@ -3732,7 +3738,7 @@ const App = (() => {
         state.stagingQuestions = [];
         saveState();
         renderAll();
-        showToast(`${count} soal latihan baru berhasil dipublikasikan ke tabel server practice_questions.`);
+        showToast(`${count} soal latihan bab berhasil dipublikasikan.`);
         return;
       }
 
@@ -3753,7 +3759,7 @@ const App = (() => {
         .single();
 
       if (batchErr) {
-        showToast(`HTTP 403 Forbidden (RLS): Gagal menyimpan batch soal (${batchErr.message}).`);
+        showToast(`Gagal menyimpan data unggahan soal: ${batchErr.message}`);
         return;
       }
 
@@ -3773,7 +3779,7 @@ const App = (() => {
 
       const { error: qErr } = await supabaseClient.from('question_bank').insert(rowsToInsert);
       if (qErr) {
-        showToast(`HTTP 403 Forbidden (RLS): Penolakan database saat menyimpan soal (${qErr.message}).`);
+        showToast(`Gagal menyimpan soal ke bank soal harian: ${qErr.message}`);
         return;
       }
 
@@ -3782,13 +3788,13 @@ const App = (() => {
       state.stagingQuestions = [];
       saveState();
       renderAll();
-      showToast(`${count} soal baru berhasil disimpan secara aman ke tabel server question_bank.`);
+      showToast(`${count} soal baru berhasil ditambahkan ke Bank Soal Kuis Harian.`);
     } catch (err) {
-      showToast('Gagal mempublikasikan soal ke server database.');
+      showToast('Gagal mempublikasikan soal ke server.');
     }
   }
 
-  // TAB 2: STATUS & RIWAYAT KUIS HARIAN (HANYA BACA DARI DATABASE SERVER)
+  // TAB 2: STATUS & RIWAYAT KUIS HARIAN (HANYA BACA)
   async function fetchAdminQuizStatusFromSupabase() {
     if (!supabaseClient || !state.currentUser || state.currentUser.role !== 'admin') return;
     adminQuizStatus = {
@@ -3804,7 +3810,7 @@ const App = (() => {
         .from('question_bank')
         .select('id', { count: 'exact', head: true });
       if (bankErr) {
-        throw new Error(`Gagal menghitung jumlah soal di question_bank: ${bankErr.message}`);
+        throw new Error(`Gagal menghitung jumlah soal di bank soal harian: ${bankErr.message}`);
       }
 
       // 2. Muat seluruh paket daily_quizzes secara berhalaman (.range) + embedded exact count soal & peserta
@@ -3996,10 +4002,9 @@ const App = (() => {
       <div class="card" style="margin-bottom: 22px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-emerald">STATUS &amp; RIWAYAT KUIS HARIAN (HANYA BACA)</span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Status Bank Soal &amp; Riwayat Paket Kuis Harian</h2>
+            <h2 style="font-size: 1.22rem;">Status Bank Soal &amp; Riwayat Kuis Harian</h2>
             <p style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px;">
-              Paket kuis harian dibentuk otomatis oleh server pada 00:00 WIB dari <code>question_bank</code> (prioritas soal belum pernah dipakai, lalu terlama tidak dipakai).
+              Paket kuis harian dibentuk otomatis pukul 00:00 WIB dari bank soal harian (prioritas soal yang belum pernah dipakai, lalu yang terlama tidak dipakai).
             </p>
           </div>
           <button type="button" class="btn btn-outline btn-sm" onclick="App.fetchAdminQuizStatusFromSupabase()">
@@ -4012,15 +4017,14 @@ const App = (() => {
     `;
   }
 
-  // TAB 3: MANAJEMEN BAB MATERI INTI (PDF & VIDEO PEMBAHASAN)
+  // TAB 3: KELOLA BAB MATERI
   function renderAdminModulesTab() {
     const orderedModules = getOrderedChapters();
     return `
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-monochrome">MATERI INTI BERURUTAN PER BAB (BAB 1, BAB 2, DST.)</span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Daftar Bab Materi Aktif (${orderedModules.length} Bab)</h2>
+            <h2 style="font-size: 1.22rem;">Daftar Bab Materi (${orderedModules.length} Bab)</h2>
           </div>
           <button type="button" class="btn btn-primary" onclick="App.openAddModuleModal()">
             + Tambah Bab Materi Baru
@@ -4032,11 +4036,11 @@ const App = (() => {
             <thead>
               <tr>
                 <th>Urutan Bab</th>
-                <th>Judul Inti Materi</th>
-                <th>File Modul PDF</th>
-                <th>YouTube ID &amp; Chapters</th>
-                <th>Reward</th>
-                <th>Aksi Admin</th>
+                <th>Judul Materi</th>
+                <th>Tautan PDF</th>
+                <th>Video YouTube</th>
+                <th>Hadiah</th>
+                <th>Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -4057,7 +4061,7 @@ const App = (() => {
                     }</td>
                     <td style="font-family: var(--font-mono); font-size: 0.78rem;">${
                       m.youtube_video_id
-                        ? `ID: ${escapeHtml(m.youtube_video_id)}${Array.isArray(m.video_chapters) && m.video_chapters.length > 0 ? ` (${m.video_chapters.length} chapter)` : ''}`
+                        ? `${escapeHtml(m.youtube_video_id)}${Array.isArray(m.video_chapters) && m.video_chapters.length > 0 ? ` (${m.video_chapters.length} chapter)` : ''}`
                         : '–'
                     }</td>
                     <td style="font-weight: 800; color: var(--accent-amber);">+${m.xp_reward || 20} XP</td>
@@ -4087,7 +4091,7 @@ const App = (() => {
 
   async function deleteModuleAdmin(modId) {
     if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
-      showToast('HTTP 403 Forbidden: Hanya Admin yang dapat menghapus bab materi.');
+      showToast('Hanya Admin yang dapat menghapus bab materi.');
       return;
     }
     if (!modId) return;
@@ -4097,7 +4101,7 @@ const App = (() => {
 
     const { error } = await supabaseClient.from('learning_modules').delete().eq('id', modId);
     if (error) {
-      showToast(`HTTP 403 Forbidden (RLS): Gagal menghapus bab (${error.message}).`);
+      showToast(`Gagal menghapus bab materi: ${error.message}`);
       return;
     }
 
@@ -4137,7 +4141,7 @@ const App = (() => {
         .order('full_name', { ascending: true });
       isAdminStudentsLoading = false;
       if (error) {
-        showToast(`Gagal memuat daftar siswa (RLS): ${error.message}`);
+        showToast(`Gagal memuat daftar siswa: ${error.message}`);
         renderAll();
         return;
       }
@@ -4151,7 +4155,7 @@ const App = (() => {
 
   async function adminToggleCompetitionTeam(studentId, nextStatus) {
     if (!supabaseClient || !state.currentUser || state.currentUser.role !== 'admin') {
-      showToast('HTTP 403 Forbidden: Hanya Admin yang dapat mengubah status Tim Lomba siswa.');
+      showToast('Hanya Admin yang dapat mengubah status Tim Lomba siswa.');
       return;
     }
     if (!studentId) return;
@@ -4204,23 +4208,17 @@ const App = (() => {
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
           <div>
-            <span class="badge badge-emerald">
-              PROTEKSI JALUR LOGIN ADMIN TUNGGAL AKTIF
-            </span>
-            <h2 style="font-size: 1.25rem; margin-top: 4px;">Keamanan Akses Admin, Daftar Siswa &amp; Penetapan Tim Lomba</h2>
+            <h2 style="font-size: 1.22rem;">Daftar Siswa &amp; Penetapan Tim Lomba</h2>
             <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
-              Jalur Login Admin dikunci eksklusif untuk akun Google <strong>${escapeHtml(adminEmail)}</strong>. Status <strong>Tim Lomba (LKS/Olimpiade)</strong> hanya dapat diubah oleh Admin melalui RPC server terproteksi.
+              Akses Admin aktif untuk <strong>${escapeHtml(adminEmail)}</strong>. Status <strong>Tim Lomba (LKS/Olimpiade)</strong> hanya dapat diubah oleh Admin.
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline btn-sm" onclick="App.fetchAdminStudentsFromSupabase()">
               ${isAdminStudentsLoading ? 'Memuat Daftar Siswa...' : 'Muat Ulang Daftar Siswa'}
             </button>
-            <button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">
-              Reset Papan Peringkat
-            </button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="App.resetAllDemoData()">
-              Reset Cache Lokal Browser
+            <button type="button" class="btn btn-subtle btn-sm" onclick="App.resetAllDemoData()">
+              Bersihkan Cache Browser
             </button>
           </div>
         </div>
@@ -4230,19 +4228,19 @@ const App = (() => {
             <thead>
               <tr>
                 <th>Nama Pengguna</th>
-                <th>Email Akun Google</th>
-                <th>Jalur / Kelas</th>
-                <th>Hak Akses (Role)</th>
-                <th>Status Tim Lomba (Khusus Admin)</th>
+                <th>Email</th>
+                <th>Kelas / Kategori</th>
+                <th>Peran</th>
+                <th>Status Tim Lomba</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td style="font-weight: 800;">${escapeHtml(state.currentUser?.full_name || 'Admin Utama')}</td>
                 <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(adminEmail)}</td>
-                <td>Pengelola Portal Club AKL</td>
-                <td><span class="badge badge-amber">ADMIN UTAMA</span></td>
-                <td><span class="badge badge-emerald">Terkunci Eksklusif (Pemilik)</span></td>
+                <td>Pengelola Club AKL</td>
+                <td><span class="badge badge-amber">Admin</span></td>
+                <td><span class="badge badge-emerald">Akun Pengelola</span></td>
               </tr>
               ${
                 realStudents.length > 0
@@ -4251,9 +4249,9 @@ const App = (() => {
                         (s) => `
                   <tr>
                     <td style="font-weight: 700;">${escapeHtml(s.full_name)}</td>
-                    <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(s.email || 'Terautentikasi via Google')}</td>
+                    <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(s.email || 'Akun Google')}</td>
                     <td>Kelas ${escapeHtml(s.grade || 'X')} ${s.is_competition_team ? '• Tim Lomba' : '• Reguler'}</td>
-                    <td><span class="badge badge-monochrome">SISWA</span></td>
+                    <td><span class="badge badge-monochrome">Siswa</span></td>
                     <td>
                       <button
                         type="button"
@@ -4272,13 +4270,30 @@ const App = (() => {
                   : `
                   <tr>
                     <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 18px;">
-                      Belum ada siswa yang terdaftar. Daftar siswa akan muncul di sini setelah siswa login melalui Jalur Siswa.
+                      Belum ada siswa yang terdaftar. Daftar siswa akan muncul di sini setelah siswa masuk menggunakan akun Google.
                     </td>
                   </tr>
                 `
               }
             </tbody>
           </table>
+        </div>
+
+        <!-- Area Tindakan Sensitif Terpisah -->
+        <div class="danger-zone-box" role="region" aria-label="Tindakan Sensitif Admin">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div style="min-width: 0; flex: 1 1 240px;">
+              <div style="font-weight: 800; font-size: 0.96rem; color: var(--accent-danger); margin-bottom: 4px;">
+                Tindakan Sensitif: Reset Papan Peringkat
+              </div>
+              <p style="font-size: 0.82rem; color: var(--text-secondary);">
+                Gunakan hanya saat pergantian periode atau awal semester. Anda akan diminta membaca dampak reset dan mencentang konfirmasi sebelum dieksekusi.
+              </p>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" onclick="App.openResetLeaderboardDialog()">
+              Reset Papan Peringkat
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -4948,26 +4963,6 @@ Utang Dagang | — | 19.200.000</textarea>
     showToast(`Tabel "${title}" berhasil dilampirkan pada Soal #${stagingIdx + 1}.`);
   }
 
-  function openRawJsonPreviewModal() {
-    const root = document.getElementById('modal-root');
-    if (!root) return;
-    const jsonStr = JSON.stringify(state.stagingQuestions, null, 2);
-    root.innerHTML = `
-      <div class="modal-backdrop" onclick="App.closeModal()">
-        <div class="modal-panel modal-xl" onclick="event.stopPropagation()">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-            <div>
-              <span class="badge badge-emerald">STRUCTURED JSON OUTPUT</span>
-              <h3 style="font-size: 1.15rem; margin-top: 4px;">Skema JSON Soal Terstruktur</h3>
-            </div>
-            <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeModal()">✕ Tutup</button>
-          </div>
-          <pre style="background: #0B0B0C; color: #10B981; padding: 16px; border-radius: 10px; font-family: var(--font-mono); font-size: 0.78rem; max-height: 440px; overflow: auto;">${escapeHtml(jsonStr)}</pre>
-        </div>
-      </div>
-    `;
-  }
-
   function openAddModuleModal() {
     const root = document.getElementById('modal-root');
     if (!root) return;
@@ -4975,22 +4970,21 @@ Utang Dagang | — | 19.200.000</textarea>
     root.innerHTML = `
       <div class="modal-backdrop" onclick="App.closeModal()">
         <div class="modal-panel modal-xl" style="max-width: 720px;" onclick="event.stopPropagation()">
-          <span class="badge badge-emerald" style="margin-bottom: 6px;">MATERI INTI BERURUTAN PER BAB</span>
-          <h3 style="font-size: 1.2rem; margin-bottom: 12px;">Tambah Bab Materi Baru (Bab 1, Bab 2, dst. • Markdown + PDF + Video)</h3>
+          <h3 style="font-size: 1.2rem; margin-bottom: 12px;">Tambah Bab Materi Baru</h3>
           <form onsubmit="App.submitNewModuleForm(event)" style="display: flex; flex-direction: column; gap: 12px;">
             <div class="form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
               <div>
-                <label class="form-label" for="new-mod-order">Urutan Bab Materi (Bab ke-):</label>
+                <label class="form-label" for="new-mod-order">Urutan Bab (Bab ke-):</label>
                 <input type="number" id="new-mod-order" class="form-input tabular-nums" min="1" max="99" value="${nextOrder}" required />
               </div>
               <div>
-                <label class="form-label" for="new-mod-topic-id">Kode Topik Latihan Terhubung (topic_id):</label>
+                <label class="form-label" for="new-mod-topic-id">Kode Bab untuk Latihan Soal:</label>
                 <input type="text" id="new-mod-topic-id" class="form-input" placeholder="Contoh: bab-${nextOrder}" value="bab-${nextOrder}" required />
               </div>
             </div>
 
             <div>
-              <label class="form-label" for="new-mod-title">Judul Inti Bab Materi:</label>
+              <label class="form-label" for="new-mod-title">Judul Bab Materi:</label>
               <input type="text" id="new-mod-title" class="form-input" required placeholder="Contoh: Bab ${nextOrder}: Persamaan Dasar Akuntansi &amp; Analisis Transaksi" />
             </div>
 
@@ -5003,12 +4997,12 @@ Utang Dagang | — | 19.200.000</textarea>
               <label class="form-label" for="new-mod-doc-extract">Ekstrak Teks Dokumen (.docx / .pdf / .md / .txt) ke Markdown:</label>
               <input type="file" id="new-mod-doc-extract" accept=".docx,.pdf,.md,.txt" class="form-input" onchange="App.handleModuleDocUpload(event)" aria-describedby="new-mod-doc-help" />
               <div id="new-mod-doc-help" style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 6px;">
-                Hanya mengekstrak teks ke kolom Markdown di bawah. File dokumen tidak diunggah ke server.
+                Hanya mengekstrak teks ke kolom ringkasan di bawah. File dokumen tidak diunggah ke server.
               </div>
             </div>
 
             <div>
-              <label class="form-label" for="new-mod-markdown">Konten Utama Mobile-First (Markdown &amp; Tabel Jurnal Pipa |):</label>
+              <label class="form-label" for="new-mod-markdown">Ringkasan Materi &amp; Tabel Jurnal (Markdown):</label>
               <textarea id="new-mod-markdown" class="form-textarea" rows="6" style="font-family: var(--font-mono); font-size: 0.82rem;" required>## Ringkasan Konsep Inti
 Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
 
@@ -5027,7 +5021,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
                 </div>
               </div>
               <div>
-                <label class="form-label" for="new-mod-yt">URL / ID YouTube Unlisted (Bukan .mp4):</label>
+                <label class="form-label" for="new-mod-yt">Tautan / ID Video YouTube (Bukan .mp4):</label>
                 <input type="text" id="new-mod-yt" class="form-input" value="" placeholder="https://youtu.be/... atau ID video YouTube (11 karakter)" autocorrect="off" autocapitalize="none" spellcheck="false" required />
               </div>
             </div>
@@ -5077,7 +5071,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
   async function submitNewModuleForm(e) {
     e.preventDefault();
     if (!state.currentUser || state.currentUser.role !== 'admin' || !supabaseClient) {
-      showToast('HTTP 403 Forbidden: Hanya akun Admin yang dapat menambahkan bab materi.');
+      showToast('Hanya akun Admin yang dapat menambahkan bab materi.');
       return;
     }
 
@@ -5095,7 +5089,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     const rawYt = document.getElementById('new-mod-yt').value.trim();
 
     if (/\.mp4($|\?)/i.test(rawYt) || /\.mp4($|\?)/i.test(rawPdfUrl)) {
-      showToast('Ditolak: Penyimpanan file video .mp4 statis dilarang (03-mobile-accounting-ui.md). Gunakan YouTube Unlisted.');
+      showToast('File video .mp4 tidak didukung. Gunakan tautan video YouTube.');
       return;
     }
 
@@ -5149,7 +5143,7 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
       .single();
 
     if (error) {
-      showToast(`HTTP 403 Forbidden (RLS): Gagal menyimpan bab materi (${error.message}).`);
+      showToast(`Gagal menyimpan bab materi: ${error.message}`);
       return;
     }
 
@@ -5292,7 +5286,6 @@ Setiap transaksi dicatat berpasangan dengan nilai Debit sama dengan Kredit.
     submitOnboardingForm,
     openAttachTableModal,
     saveAttachedTable,
-    openRawJsonPreviewModal,
     openAddModuleModal,
     handleModuleDocUpload,
     submitNewModuleForm,
